@@ -61,7 +61,7 @@ Pensado como um serviço à parte dentro do mesmo app:
 | **B** | **Uma linha por atividade** (`atividades`) + tabela da entrada bruta (`entradas_atividade`) | Duas tabelas, modelo diferente da comida; em troca cada atividade tem id, colunas tipadas com CHECK, feed/integração viram consulta/insert simples | **Escolhida** pelo usuário: "não faz sentido limitar a ser igual o registro de comida; separação de interesses" |
 | C | Reusar `registros_alimentares` com flag de tipo | Mexe em código e telas que funcionam | Descartada (anti-objetivo) |
 
-## Modelo de dados (migration `009_atividades.sql`)
+## Modelo de dados (migration `010_atividades.sql`)
 
 ```sql
 CREATE TABLE entradas_atividade (
@@ -107,8 +107,35 @@ CREATE INDEX idx_atividades_user_data ON atividades (user_id, realizada_em DESC)
 
 ### Base do dia
 `TMB` por Mifflin-St Jeor (mesma fórmula de `domain/nutricao.ts`, extraída/reusada sem
-alterar o comportamento da dieta). `base_kcal = TMB × 1,2` (sedentário). Usa o perfil
-**atual** — não existe histórico de peso no app (ver "Decisões que tomei").
+alterar o comportamento da dieta). `base_kcal = TMB × 1,2` (sedentário). A TMB de cada dia
+usa o **peso daquele dia**, vindo do histórico de peso (seção abaixo); altura, idade e sexo
+vêm do perfil atual.
+
+### Histórico de peso (decisão do usuário: "o app deve começar a guardar")
+
+Fica no domínio do **perfil**, não do saldo: o saldo só lê.
+
+```sql
+CREATE TABLE historico_peso (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  peso_kg       NUMERIC(6,2) NOT NULL CHECK (peso_kg BETWEEN 20 AND 400),
+  registrado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_historico_peso_user ON historico_peso (user_id, registrado_em DESC);
+-- semente: um ponto por usuário com peso preenchido, com o peso atual
+INSERT INTO historico_peso (user_id, peso_kg, registrado_em)
+SELECT id, peso_kg, created_at FROM users WHERE peso_kg IS NOT NULL;
+```
+
+- Grava um ponto sempre que `peso_kg` **muda** (`PUT /api/me` e onde mais o cadastro/
+  onboarding definir peso), na mesma transação do update. Mesmo peso reenviado não grava.
+- **Peso de um dia** = último ponto com `registrado_em` até o fim daquele dia (fuso do
+  perfil); se o dia é anterior ao primeiro ponto, usa o primeiro ponto; sem pontos, o atual.
+- Migration separada (`009_historico_peso.sql`) antes da de atividades (`010_atividades.sql`):
+  é do perfil e pode servir a outras coisas depois.
+- Fora de escopo agora: tela/gráfico de evolução de peso, registrar peso por IA, editar ou
+  apagar pontos antigos. A tabela já deixa isso fácil depois.
 
 ### Kcal de uma atividade (líquido, acima do repouso)
 Ordem de preferência, a primeira que se aplicar:
@@ -286,8 +313,11 @@ do merge (há upload). Commit a cada etapa concluída.
 
 ## Decisões que tomei (conferir)
 
-- **Base do dia usa o perfil atual**, inclusive para dias passados — o app não guarda
-  histórico de peso. Atividades ficam congeladas (`perfil_usado`); a base não.
+- **Base do dia usa o peso daquele dia** (histórico de peso); altura e idade são as atuais.
+  A semente do histórico usa o peso atual com data de criação da conta — para dias antes da
+  primeira mudança registrada, a base usa esse peso.
+- **Atividades guardam `perfil_usado` mesmo com o histórico**: o registro fica imutável e não
+  depende de uma consulta ao histórico para ser exibido ou editado.
 - **Sem perfil completo não dá para registrar** (botão desabilitado + `PERFIL_INCOMPLETO`).
   Antes eu tinha sugerido "registra e calcula depois"; isso exigiria kcal pendente e recálculo
   posterior, complexidade sem ganho real — trocar pelo bloqueio é mais simples e honesto.
