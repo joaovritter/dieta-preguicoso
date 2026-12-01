@@ -110,7 +110,7 @@ export function montarConfirmacao(linhas: AtividadeLida[]): AtividadeEntrada[] |
 /** Texto digitado → número (ou null se vazio/inválido). Só decimal simples: "0x64" e "1e2" não valem. */
 export function lerNumero(texto: string): number | null {
   const t = texto.trim();
-  if (!/^\d+([.,]\d*)?$/.test(t)) return null;
+  if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return null;
   const n = Number(t.replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }

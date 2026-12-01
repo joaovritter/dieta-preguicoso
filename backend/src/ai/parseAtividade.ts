@@ -26,7 +26,10 @@ function numeroOuNull(v: unknown): number | null {
   return null;
 }
 
-/** Lê o número e o descarta (null) se ficar fora da faixa — as mesmas das CHECKs da tabela. */
+/**
+ * Lê o número e o descarta (null) se ficar fora da faixa das CHECKs da tabela. Exceção: o mínimo 0,01 da
+ * distância não é da CHECK (> 0), vem do arredondamento da coluna NUMERIC(6,2): 0,001 viraria 0,00.
+ */
 function naFaixa(v: unknown, min: number, max: number, inteiro: boolean): number | null {
   const bruto = numeroOuNull(v);
   if (bruto === null) return null;

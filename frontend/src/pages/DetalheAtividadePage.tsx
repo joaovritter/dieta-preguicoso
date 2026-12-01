@@ -59,6 +59,10 @@ export default function DetalheAtividadePage() {
 
   useEffect(() => {
     let ativo = true;
+    setAtividade(null);
+    setEntrada(null);
+    setForm(null);
+    setErro(null);
     setResultado(null);
     setTocados([]);
     setTentou(false);
@@ -89,7 +93,8 @@ export default function DetalheAtividadePage() {
   const { nome: _nome, distancia_km: _dist, ...camposPrevia } = campos;
   const chaveCampos = JSON.stringify(camposPrevia);
   const chaveResultado = `${id}|${chaveCampos}`;
-  const errosNumericos = form ? Object.keys(errosDoRascunho(form.texto)).length > 0 : false;
+  // Só erro em campo que entra na kcal bloqueia a prévia; distância e nome só bloqueiam o salvar.
+  const errosNumericos = form ? Object.keys(errosDoRascunho(form.texto)).some((c) => c !== 'distancia_km') : false;
   const querPrevia = atividade !== null && !errosNumericos && Object.keys(camposPrevia).length > 0;
   useEffect(() => {
     if (!querPrevia) return;
@@ -167,7 +172,7 @@ export default function DetalheAtividadePage() {
   const bloqueada = errosNumericos;
   const pendente = (querPrevia && atual === null) || bloqueada;
   const falhou = atual !== null && atual.previa === null;
-  const kcalMostrada = atual?.previa?.kcal ?? (pendente ? (resultado?.previa?.kcal ?? atividade?.kcal) : atividade?.kcal);
+  const kcalMostrada = atual?.previa?.kcal ?? atividade?.kcal;
 
   const quando =
     atividade === null

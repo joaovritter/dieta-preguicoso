@@ -40,12 +40,17 @@ interface Linha extends AtividadeLida {
   chave: number;
   kcal: number | null;
   metodo: MetodoCalculo | null;
+  /** Estado da linha (sem o nome) para o qual `kcal` foi calculada; se a linha mudou, a kcal não vale. */
+  calculadaPara: string | null;
   /** A IA leu kcal do aparelho: o campo fica visível mesmo se a pessoa apagar o número. */
   comAparelho: boolean;
   texto: Rascunho;
   /** Campos que já perderam o foco: só neles o erro aparece. */
   tocados: CampoNumerico[];
 }
+
+/** Chave da linha para a kcal: o nome não entra no cálculo. NaN (texto ilegível) vira texto para não sumir no JSON. */
+const chaveDa = (lida: AtividadeLida) => JSON.stringify({ ...lida, nome: '' }, (_k, v: unknown) => (typeof v === 'number' && Number.isNaN(v) ? 'NaN' : v));
 
 const ORIGEM = { foto: 'print', audio: 'áudio', texto: 'texto' } as const;
 
@@ -63,6 +68,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       chave: proxima.current++,
       kcal,
       metodo,
+      calculadaPara: chaveDa(aplicarRascunho(lida, rascunhoDe(lida))),
       comAparelho: lida.kcal_aparelho !== null,
       texto: rascunhoDe(lida),
       tocados: [],
@@ -73,7 +79,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
   const [tentou, setTentou] = useState(false);
 
   // Cada edição recalcula a prévia depois de 400 ms parado; só linhas com duração entram.
-  const lidas = linhas.map(({ chave: _c, kcal: _k, metodo: _m, comAparelho: _a, tocados: _t, texto, ...lida }) => aplicarRascunho(lida, texto));
+  const lidas = linhas.map(({ chave: _c, kcal: _k, metodo: _m, comAparelho: _a, calculadaPara: _p, tocados: _t, texto, ...lida }) => aplicarRascunho(lida, texto));
+  const chaves = lidas.map(chaveDa);
   const primeira = useRef(true);
   useEffect(() => {
     if (primeira.current) {
@@ -91,11 +98,11 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
           setLinhas((atual) =>
             atual.map((l, i) => {
               const pos = indices.indexOf(i);
-              // Linha fora da prévia (inválida) guarda o último valor, mas a tela o esconde enquanto ela não for válida.
               if (pos === -1) return l;
               const kcal = kcals[pos]?.kcal ?? null;
               const metodo = kcals[pos]?.metodo_calculo ?? null;
-              return kcal === l.kcal && metodo === l.metodo ? l : { ...l, kcal, metodo };
+              const calculadaPara = chaves[i];
+              return kcal === l.kcal && metodo === l.metodo && calculadaPara === l.calculadaPara ? l : { ...l, kcal, metodo, calculadaPara };
             }),
           );
         })
@@ -128,9 +135,9 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
     editar(l.chave, { tipo, nome });
   }
 
-  // Linha que não vira entrada (inválida) mostra "—" e fica fora do total, haja erro visível ou não.
+  // Linha inválida ou editada depois do último cálculo (prévia pendente ou falha) mostra "—" e fica fora do total, haja erro visível ou não.
   const visiveis = linhas.map((l) => errosVisiveis(l.texto, l.tocados, tentou));
-  const kcalDe = (i: number) => (paraEntrada(lidas[i]) === null ? null : linhas[i].kcal);
+  const kcalDe = (i: number) => (paraEntrada(lidas[i]) === null || linhas[i].calculadaPara !== chaves[i] ? null : linhas[i].kcal);
   const total = linhas.reduce((soma, _l, i) => soma + (kcalDe(i) ?? 0), 0);
 
   async function confirmar() {
@@ -328,7 +335,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
         </AnimatePresence>
 
         <ButtonBase
-          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, metodo: null, comAparelho: false, texto: rascunhoDe(linhaVazia()), tocados: [] }])}
+          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, metodo: null, calculadaPara: null, comAparelho: false, texto: rascunhoDe(linhaVazia()), tocados: [] }])}
           sx={{
             minHeight: 44,
             border: '1.4px dashed',

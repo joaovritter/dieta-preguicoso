@@ -91,6 +91,9 @@ describe('atividadeForm', () => {
     expect(lerNumero('0x64')).toBeNull();
     expect(lerNumero('1e2')).toBeNull();
     expect(lerNumero('5,')).toBe(5);
+    expect(lerNumero(',5')).toBe(0.5);
+    expect(lerNumero('.5')).toBe(0.5);
+    expect(lerNumero('.')).toBeNull();
     const r = { ...rascunhoDe(linhaVazia()), duracao_min: '30' };
     expect(errosDoRascunho({ ...r, fc_media: '0x64' })).toEqual({ fc_media: 'só números' });
     expect(errosDoRascunho({ ...r, distancia_km: '1e2' })).toEqual({ distancia_km: 'só números' });
