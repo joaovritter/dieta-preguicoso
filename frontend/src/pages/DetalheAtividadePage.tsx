@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import TextField from '@mui/material/TextField';
@@ -56,9 +56,14 @@ export default function DetalheAtividadePage() {
   const [tocados, setTocados] = useState<CampoNumerico[]>([]);
   const [tentou, setTentou] = useState(false);
   const [nomeTocado, setNomeTocado] = useState(false);
+  // Atividade aberta agora: a resposta de um salvar/apagar que chega depois de trocar de
+  // atividade não pode escrever na tela da nova.
+  const idAberto = useRef<string | null>(id);
 
   useEffect(() => {
     let ativo = true;
+    idAberto.current = id;
+    setOcupado(false);
     setAtividade(null);
     setEntrada(null);
     setForm(null);
@@ -80,6 +85,7 @@ export default function DetalheAtividadePage() {
       });
     return () => {
       ativo = false;
+      idAberto.current = null;
     };
   }, [id]);
 
@@ -122,10 +128,12 @@ export default function DetalheAtividadePage() {
       setNomeTocado(true);
       return;
     }
+    const alvo = atividade.id;
     setOcupado(true);
     setErro(null);
     try {
-      const nova = await api.atualizarAtividade(atividade.id, campos);
+      const nova = await api.atualizarAtividade(alvo, campos);
+      if (idAberto.current !== alvo) return;
       setAtividade(nova);
       setForm(formDe(nova));
       setResultado(null);
@@ -133,6 +141,7 @@ export default function DetalheAtividadePage() {
       setTentou(false);
       setNomeTocado(false);
     } catch (falha: unknown) {
+      if (idAberto.current !== alvo) return;
       setErro(mensagemDoErro(falha));
     }
     setOcupado(false);
@@ -146,11 +155,14 @@ export default function DetalheAtividadePage() {
       rotulo: 'apagar',
     });
     if (!ok) return;
+    const alvo = atividade.id;
     setOcupado(true);
     try {
-      await api.apagarAtividade(atividade.id);
+      await api.apagarAtividade(alvo);
+      if (idAberto.current !== alvo) return;
       navigate(voltarPara, { replace: true });
     } catch (falha: unknown) {
+      if (idAberto.current !== alvo) return;
       setErro(mensagemDoErro(falha));
       setOcupado(false);
     }
