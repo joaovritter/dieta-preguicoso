@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import TextField from '@mui/material/TextField';
@@ -38,8 +38,16 @@ const NUMERICOS: Array<{ campo: CampoNumerico; rotulo: string; modo: 'numeric' |
   { campo: 'distancia_km', rotulo: 'distância (km)', modo: 'decimal' },
 ];
 
+/**
+ * `key={id}` monta uma tela nova a cada atividade: o estado começa limpo e a resposta atrasada
+ * de um salvar da atividade anterior cai num componente já desmontado, sem tocar na tela atual.
+ */
 export default function DetalheAtividadePage() {
   const { id = '' } = useParams();
+  return <DetalheAtividade key={id} id={id} />;
+}
+
+function DetalheAtividade({ id }: { id: string }) {
   const navigate = useNavigate();
   const reduzir = useReducedMotion() ?? false;
   const { perfil } = useAuth();
@@ -56,22 +64,9 @@ export default function DetalheAtividadePage() {
   const [tocados, setTocados] = useState<CampoNumerico[]>([]);
   const [tentou, setTentou] = useState(false);
   const [nomeTocado, setNomeTocado] = useState(false);
-  // Atividade aberta agora: a resposta de um salvar/apagar que chega depois de trocar de
-  // atividade não pode escrever na tela da nova.
-  const idAberto = useRef<string | null>(id);
 
   useEffect(() => {
     let ativo = true;
-    idAberto.current = id;
-    setOcupado(false);
-    setAtividade(null);
-    setEntrada(null);
-    setForm(null);
-    setErro(null);
-    setResultado(null);
-    setTocados([]);
-    setTentou(false);
-    setNomeTocado(false);
     api
       .atividade(id)
       .then((r) => {
@@ -85,7 +80,6 @@ export default function DetalheAtividadePage() {
       });
     return () => {
       ativo = false;
-      idAberto.current = null;
     };
   }, [id]);
 
@@ -128,12 +122,10 @@ export default function DetalheAtividadePage() {
       setNomeTocado(true);
       return;
     }
-    const alvo = atividade.id;
     setOcupado(true);
     setErro(null);
     try {
-      const nova = await api.atualizarAtividade(alvo, campos);
-      if (idAberto.current !== alvo) return;
+      const nova = await api.atualizarAtividade(atividade.id, campos);
       setAtividade(nova);
       setForm(formDe(nova));
       setResultado(null);
@@ -141,7 +133,6 @@ export default function DetalheAtividadePage() {
       setTentou(false);
       setNomeTocado(false);
     } catch (falha: unknown) {
-      if (idAberto.current !== alvo) return;
       setErro(mensagemDoErro(falha));
     }
     setOcupado(false);
@@ -155,14 +146,11 @@ export default function DetalheAtividadePage() {
       rotulo: 'apagar',
     });
     if (!ok) return;
-    const alvo = atividade.id;
     setOcupado(true);
     try {
-      await api.apagarAtividade(alvo);
-      if (idAberto.current !== alvo) return;
+      await api.apagarAtividade(atividade.id);
       navigate(voltarPara, { replace: true });
     } catch (falha: unknown) {
-      if (idAberto.current !== alvo) return;
       setErro(mensagemDoErro(falha));
       setOcupado(false);
     }
