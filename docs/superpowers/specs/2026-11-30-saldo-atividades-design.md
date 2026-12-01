@@ -141,7 +141,9 @@ SELECT id, peso_kg, created_at FROM users WHERE peso_kg IS NOT NULL;
 ```
 
 - Grava um ponto sempre que `peso_kg` **muda** (`PUT /api/me` e onde mais o cadastro/
-  onboarding definir peso), na mesma transação do update. Mesmo peso reenviado não grava.
+  onboarding definir peso). A pesagem e o novo `users.peso_kg` saem num único statement
+  (CTE), então nunca existe ponto sem peso atualizado ou vice-versa. Mesmo peso reenviado
+  pelo formulário não grava; o "registrar peso de hoje" grava sempre.
 - **Peso de um dia** = último ponto com `registrado_em` até o fim daquele dia (fuso do
   perfil); se o dia é anterior ao primeiro ponto, usa o primeiro ponto; sem pontos, o atual.
 - Migration separada (`009_historico_peso.sql`) antes da de atividades (`010_atividades.sql`):
