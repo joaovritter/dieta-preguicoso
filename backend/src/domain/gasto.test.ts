@@ -78,6 +78,18 @@ describe('gasto', () => {
       arredondar(((met * 3.5 * 80) / 200 - 1780 / 1440) * 60),
     );
   });
+  it('MET: valor literal da corrida moderada, 60 min (9,3 MET)', () => {
+    // (9,3 × 3,5 × 80/200 − 1780/1440) × 60 = 707,03
+    expect(calcularKcal(ativ({ duracao_min: 60, esforco: null }), H)).toEqual({
+      kcal: 707.0,
+      metodo_calculo: 'met',
+    });
+  });
+  it('esforço escolhe o MET dentro de calcularKcal', () => {
+    // leve 7,5: (7,5 × 1,4 − 1780/1440) × 30 = 277,9; vigoroso 11,8: (11,8 × 1,4 − 1780/1440) × 30 = 458,5
+    expect(calcularKcal(ativ({ esforco: 2 }), H)).toEqual({ kcal: 277.9, metodo_calculo: 'met' });
+    expect(calcularKcal(ativ({ esforco: 8 }), H)).toEqual({ kcal: 458.5, metodo_calculo: 'met' });
+  });
   it('intensidade pelo esforço', () => {
     expect([0, 3, 4, 6, 7, 10, null].map(intensidade)).toEqual([
       'leve',
