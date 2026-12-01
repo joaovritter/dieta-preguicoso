@@ -233,6 +233,12 @@ confirmação, o cliente repassa o mesmo `criado_em` ao `POST /api/registros/con
 Body: `{ tipo_entrada, descricao_bruta, midia_url?, refeicao_id?, alimentos: Alimento[], criado_em? }`
 `refeicao_id` omitida → detectada pelo horário. `404 NAO_ENCONTRADO` se `refeicao_id` não for
 sua. → `201 Registro`
+`midia_url` só vale se for um `/uploads/...` do próprio servidor ainda não usado: formato inválido ou
+já referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto_url` (arquivo de outra
+linha, p. ex. visto no feed) ou cujo arquivo não existe mais em disco → `400 VALIDACAO`. Exceção: se a mídia já é de
+um registro do próprio usuário, reenviar o confirmar é idempotente e devolve esse registro com `200`
+(retry quando a resposta se perdeu). Ao apagar o registro ou limpar mídias antigas, o
+arquivo só sai do disco se nenhuma outra linha o referenciar.
 
 ### `PATCH /api/registros/:id`
 Body: `{ refeicao_id?, alimentos? }` → `200 Registro` (totais recalculados)
@@ -290,6 +296,8 @@ na mesma ordem do envio. Conta pura, sem IA e sem gravar.
 Body: `{ tipo_entrada, descricao_bruta, midia_url?, realizada_em?, atividades: AtividadeEntrada[] }` (1..20)
 → `201 { entrada: EntradaAtividade, atividades: Atividade[] }`. `midia_url` só vale se for um
 `/uploads/...` do próprio servidor (`400 VALIDACAO` caso contrário).
+Reenviar a mesma mídia é idempotente para o dono: se o `midia_url` já é de uma entrada do próprio usuário, devolve
+`200` com essa entrada e suas atividades (mesmo formato do `201`). Arquivo inexistente em disco também é `400 VALIDACAO`.
 Também é `400 VALIDACAO` quando o `midia_url` já está referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto_url`
 (arquivo de outra linha, p. ex. visto no feed): só vale o upload recém-feito desta interpretação. Ao apagar atividade ou limpar mídias
 antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar.

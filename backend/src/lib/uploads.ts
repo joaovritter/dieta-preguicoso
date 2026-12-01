@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
 import multer from 'multer';
@@ -83,4 +84,11 @@ export function caminhoDaMidia(midiaUrl: string): string | null {
   // Barra a travessia de diretório vinda de um valor gravado torto no banco.
   if (nome === '' || nome.includes('/') || nome.includes('\\') || nome.includes('..')) return null;
   return join(DIR_UPLOADS, nome);
+}
+
+/** A `midia_url` é nossa e o arquivo ainda está em disco? */
+export async function midiaExiste(midiaUrl: string): Promise<boolean> {
+  const caminho = caminhoDaMidia(midiaUrl);
+  if (!caminho) return false;
+  return access(caminho).then(() => true, () => false);
 }
