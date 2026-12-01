@@ -97,6 +97,12 @@ export default function ConfiguracoesPage() {
 
       <Secao rotulo="perfil">
         <LinhaLista rotulo="editar dados" chevron onClick={() => navigate('/perfil/dados')} />
+        <LinhaLista
+          rotulo="peso"
+          chevron
+          onClick={() => navigate('/perfil/peso')}
+          valor={<Box component="span" sx={valorForte}>{perfil.peso_kg === null ? '—' : `${perfil.peso_kg} kg`}</Box>}
+        />
         <LinhaLista rotulo={<Box component="span" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{nomeTag}</Box>}>
           <ButtonBase onClick={() => void copiarIdentidade()} sx={{ minHeight: 32, px: '4px', fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5, color: 'primary.main' }}>
             copiar
@@ -132,7 +138,7 @@ export default function ConfiguracoesPage() {
 
       <Secao rotulo="registro">
         <LinhaLista rotulo="modo preguiçoso">
-          <Typography component="span" sx={{ fontSize: 11.5, color: 'text.secondary', mr: '4px' }}>sem confirmação</Typography>
+          <Typography component="span" sx={{ fontSize: 11.5, color: 'text.secondary', mr: '4px' }}>sem confirmação (comida e atividades)</Typography>
           <Interruptor
             rotulo="modo preguiçoso"
             ligado={perfil.modo_preguicoso}

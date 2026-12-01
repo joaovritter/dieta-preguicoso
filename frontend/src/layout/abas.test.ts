@@ -18,6 +18,12 @@ describe('abaDaRota', () => {
     expect(abaDaRota('/perfil/metas')).toBe('perfil');
   });
 
+  it('saldo cobre o detalhe de atividade', () => {
+    expect(abaDaRota('/saldo')).toBe('saldo');
+    expect(abaDaRota('/atividades/abc')).toBe('saldo');
+    expect(abaDaRota('/saldox')).toBeNull();
+  });
+
   it('relatório não marca aba', () => {
     expect(abaDaRota('/relatorio')).toBeNull();
     expect(abaDaRota('/qualquer')).toBeNull();

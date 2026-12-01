@@ -3,6 +3,7 @@ import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { ia } from '../ai/index.js';
 import { alimentoEntradaSchema } from '../ai/parse.js';
+import { gravarSePreguicoso } from '../domain/modoPreguicoso.js';
 import { somarTotais } from '../domain/nutricao.js';
 import { detectarRefeicao } from '../domain/refeicao.js';
 import { criadoEmValido } from '../domain/retroativo.js';
@@ -68,10 +69,9 @@ async function montarInterpretacao(
     totais: somarTotais(dados.alimentos),
   };
 
-  // Modo preguiçoso total: grava direto, sem passar pela tela de confirmação.
   // Sem alimento detectado não há o que gravar — o usuário precisa ver e corrigir.
-  if (perfil.modo_preguicoso && dados.alimentos.length > 0) {
-    interpretacao.registro = await criarRegistro({
+  const registro = await gravarSePreguicoso(perfil, dados.alimentos.length > 0, () =>
+    criarRegistro({
       userId: perfil.id,
       tipo_entrada: dados.tipo_entrada,
       refeicao_id: refeicao.id,
@@ -79,8 +79,9 @@ async function montarInterpretacao(
       midia_url: dados.midia_url,
       alimentos: dados.alimentos,
       criado_em: criadoEm,
-    });
-  }
+    }),
+  );
+  if (registro) interpretacao.registro = registro;
 
   return interpretacao;
 }

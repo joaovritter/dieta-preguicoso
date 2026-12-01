@@ -28,3 +28,19 @@ export async function consultarUm<T extends pg.QueryResultRow>(
   const linhas = await consultar<T>(sql, params);
   return linhas[0] ?? null;
 }
+
+/** BEGIN/COMMIT numa conexão só; qualquer erro desfaz tudo e é relançado. */
+export async function transacao<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const r = await fn(c);
+    await c.query('COMMIT');
+    c.release();
+    return r;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => undefined);
+    c.release(e instanceof Error ? e : new Error(String(e)));
+    throw e;
+  }
+}

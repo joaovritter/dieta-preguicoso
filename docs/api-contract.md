@@ -14,7 +14,7 @@ Autenticação: header `Authorization: Bearer <jwt>` em tudo, exceto `/auth/*` e
   Códigos: `VALIDACAO`, `NAO_AUTORIZADO`, `CREDENCIAIS_INVALIDAS`, `EMAIL_EM_USO`,
   `NAO_ENCONTRADO`, `IA_INDISPONIVEL`, `IA_RESPOSTA_INVALIDA`, `ARQUIVO_INVALIDO`, `ERRO_INTERNO`,
   `SEM_ACESSO`, `PEDIDO_DUPLICADO`, `REFEICAO_EM_USO`, `SENHA_INCORRETA`, `LIMITE_EXCEDIDO`,
-  `CONTA_DESATIVADA`.
+  `CONTA_DESATIVADA`, `PERFIL_INCOMPLETO`.
 - Conta desativada: **qualquer** rota autenticada responde `403 CONTA_DESATIVADA`; o cliente trata
   como fim de sessão (igual a 401) e mostra a mensagem no login.
 
@@ -86,6 +86,36 @@ interface Interpretacao {
   /** Presente só quando o perfil tem modo_preguicoso=true: o registro já foi gravado. */
   registro?: Registro;
 }
+
+type MetodoCalculo = 'aparelho' | 'frequencia_cardiaca' | 'met';
+
+interface Atividade {
+  id: string; tipo: string; nome: string; origem: string;
+  duracao_min: number; esforco: number | null; fc_media: number | null;
+  distancia_km: number | null; kcal_aparelho: number | null; kcal_aparelho_ativas: boolean | null;
+  kcal: number; metodo_calculo: MetodoCalculo; realizada_em: string;
+  entrada_id: string | null;
+}
+
+interface EntradaAtividade {
+  id: string; tipo_entrada: TipoEntrada; descricao_bruta: string;
+  midia_url: string | null; criado_em: string;
+}
+
+/** Atividade lida pela IA; `duracao_min` null = a confirmação exige o preenchimento. */
+interface AtividadeLida {
+  tipo: string; nome: string; duracao_min: number | null; esforco: number | null;
+  fc_media: number | null; distancia_km: number | null;
+  kcal_aparelho: number | null; kcal_aparelho_ativas: boolean | null;
+}
+
+interface InterpretacaoAtividade {
+  tipo_entrada: TipoEntrada; descricao_bruta: string; midia_url: string | null;
+  /** Prévia calculada; null onde falta a duração. */
+  atividades: Array<AtividadeLida & { kcal: number | null; metodo_calculo: MetodoCalculo | null }>;
+  /** Presente só quando o modo preguiçoso gravou (toda atividade com duração). */
+  gravado?: { entrada: EntradaAtividade; atividades: Atividade[] };
+}
 ```
 
 ## Endpoints
@@ -116,6 +146,27 @@ servidor recalcula todas as metas pelo TMB (ver "Cálculo automático de metas")
 `metas_automaticas: false` o servidor recalcula só `meta_calorias`, a partir de
 `4×meta_carboidrato_g + 4×meta_proteina_g + 9×meta_gordura_g` (mesclando o que veio no body com
 o que já estava salvo para os macros que não vierem).
+
+Se `peso_kg` vier com um número diferente do atual, o servidor também grava um ponto no
+histórico de peso (ver "Peso"); reenviar o mesmo peso ou `peso_kg: null` não grava ponto.
+
+### Peso
+
+```ts
+interface PontoPeso { peso_kg: number; registrado_em: string /* ISO */ }
+```
+
+Histórico de pesagens do usuário. O ponto e o `peso_kg` do perfil são gravados juntos, num
+único statement. O peso de um dia é o último ponto até o fim daquele dia (fuso do perfil); se o
+dia é anterior ao primeiro ponto, vale o primeiro; sem pontos, o `peso_kg` do perfil.
+
+#### `GET /api/me/peso` → `200 { pontos: PontoPeso[] }`
+Em ordem cronológica (mais antigo primeiro).
+
+#### `POST /api/me/peso`
+Body: `{ peso_kg: number }` (20–400) → `201 Perfil`. Grava um ponto sempre (mesmo com o mesmo
+peso), atualiza `peso_kg` do perfil e, com `metas_automaticas: true`, recalcula as metas.
+`400 VALIDACAO` fora da faixa.
 
 ### `POST /api/me/foto`
 `multipart/form-data`, campo `arquivo` (jpeg/png/webp/heic, ≤ 10 MB) → `200 Perfil` com `foto_url`
@@ -208,6 +259,67 @@ ignorado. Isso vale só para essa edição manual; a estimativa inicial da IA (`
 ```
 Refeições do usuário, ordenadas por `inicio`. Uma refeição sem registro não aparece,
 exceto quando o dia inteiro está vazio (nesse caso todas aparecem, cada uma zerada).
+
+### Atividades e saldo
+
+`tipo` é um slug do catálogo (`backend/src/domain/catalogoAtividades.ts`). A kcal é sempre
+calculada no servidor (líquida, acima do repouso) com o corpo do momento do registro, guardado
+em `perfil_usado`. `realizada_em` (ISO 8601, opcional, omitido = agora) funciona como o
+`criado_em` dos registros: no futuro → `400 VALIDACAO`, sem chamar a IA. Perfil sem peso,
+altura, idade ou sexo → `400 PERFIL_INCOMPLETO` (antes de chamar a IA).
+
+Atividade de entrada (confirmar e prévia):
+`{ tipo, nome, duracao_min (1..1440), esforco? (0..10), fc_media? (40..230), distancia_km?, kcal_aparelho?, kcal_aparelho_ativas? }`
+
+### `POST /api/atividades/texto`
+Body: `{ texto: string, realizada_em?: string }` → `200 InterpretacaoAtividade`
+
+### `POST /api/atividades/foto`
+`multipart/form-data`, campo `arquivo` (jpeg/png/webp, ≤ 10 MB) e `realizada_em?` → `200 InterpretacaoAtividade`
+
+### `POST /api/atividades/audio`
+`multipart/form-data`, campo `arquivo` (webm/mp3/m4a/wav/ogg, ≤ 25 MB) e `realizada_em?` → `200 InterpretacaoAtividade`
+
+Mesmo limite de taxa da IA dos registros (60 por hora por usuário, contador próprio).
+
+### `POST /api/atividades/previa`
+Body: `{ atividades: AtividadeEntrada[] }` (1..20) → `200 { atividades: Array<{ kcal: number; metodo_calculo: MetodoCalculo }> }`,
+na mesma ordem do envio. Conta pura, sem IA e sem gravar.
+
+### `POST /api/atividades/confirmar`
+Body: `{ tipo_entrada, descricao_bruta, midia_url?, realizada_em?, atividades: AtividadeEntrada[] }` (1..20)
+→ `201 { entrada: EntradaAtividade, atividades: Atividade[] }`. `midia_url` só vale se for um
+`/uploads/...` do próprio servidor (`400 VALIDACAO` caso contrário).
+Também é `400 VALIDACAO` quando o `midia_url` já está referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto_url`
+(arquivo de outra linha, p. ex. visto no feed): só vale o upload recém-feito desta interpretação. Ao apagar atividade ou limpar mídias
+antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar.
+
+### `GET /api/atividades/:id` → `200 { atividade: Atividade, entrada: EntradaAtividade | null }`
+
+### `PATCH /api/atividades/:id`
+Body: qualquer subconjunto (≥ 1 campo) de `{ tipo, nome, duracao_min, esforco, fc_media, distancia_km, kcal_aparelho, kcal_aparelho_ativas }`
+→ `200 Atividade`, kcal recalculada com o `perfil_usado` guardado.
+
+### `DELETE /api/atividades/:id` → `204`
+Apagando a última atividade de uma entrada, a entrada (e a mídia dela) também vai. `404 NAO_ENCONTRADO`
+para atividade inexistente ou de outro usuário (vale para GET, PATCH e DELETE).
+
+### `GET /api/saldo/dia?data=YYYY-MM-DD`
+```ts
+200 {
+  data: string;
+  perfil_completo: boolean;
+  peso_kg_usado: number | null;   // peso vigente no dia (histórico de pesagens); pode vir mesmo com perfil incompleto
+  tmb: number | null;
+  base_kcal: number | null;       // TMB × 1,2
+  comeu: number;                  // soma de calorias_total dos registros do dia
+  atividades: Atividade[];
+  gasto_atividades: number;
+  gasto_total: number | null;     // base_kcal + gasto_atividades
+  saldo: number | null;           // comeu − gasto_total (negativo = déficit)
+}
+```
+Com `perfil_completo: false`, `tmb`, `base_kcal`, `gasto_total` e `saldo` são `null`.
 
 ### `GET /api/agua?data=YYYY-MM-DD`
 `data` opcional (padrão: hoje no fuso do usuário). → `200 Array<{ id, quantidade_ml, criado_em }>`

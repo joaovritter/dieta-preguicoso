@@ -102,17 +102,29 @@ const AJUSTE_OBJETIVO: Record<Objetivo, number> = {
   ganhar_massa: 1.15,
 };
 
+/** TMB por Mifflin-St Jeor (kcal/dia). `null` quando falta ou é inválido algum dado corporal. */
+export function tmbMifflin(d: {
+  sexo: Sexo | null;
+  idade: number | null;
+  peso_kg: number | null;
+  altura_cm: number | null;
+}): number | null {
+  const { sexo, idade, peso_kg, altura_cm } = d;
+  if (!sexo || !idade || !peso_kg || !altura_cm) return null;
+  if (idade <= 0 || peso_kg <= 0 || altura_cm <= 0) return null;
+  const base = 10 * peso_kg + 6.25 * altura_cm - 5 * idade;
+  return sexo === 'M' ? base + 5 : base - 161;
+}
+
 /**
  * Mifflin-St Jeor. Devolve `null` quando falta algum dado corporal — o chamador
  * mantém as metas atuais em vez de zerar o perfil do usuário.
  */
 export function calcularMetas(d: DadosCorporais): MetasCalculadas | null {
   const { sexo, idade, peso_kg, altura_cm, objetivo } = d;
-  if (!sexo || !idade || !peso_kg || !altura_cm) return null;
-  if (idade <= 0 || peso_kg <= 0 || altura_cm <= 0) return null;
+  const tmb = tmbMifflin({ sexo, idade, peso_kg, altura_cm });
+  if (tmb === null || !peso_kg) return null;
 
-  const base = 10 * peso_kg + 6.25 * altura_cm - 5 * idade;
-  const tmb = sexo === 'M' ? base + 5 : base - 161;
   const calorias = tmb * FATOR_ATIVIDADE * AJUSTE_OBJETIVO[objetivo];
 
   const proteina = peso_kg * 2;

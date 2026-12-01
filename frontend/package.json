@@ -20,7 +20,9 @@
     "motion": "^13.4.0",
     "react": ">=19.1.1 <19.3.0",
     "react-dom": ">=19.1.1 <19.3.0",
+    "react-is": "19.2.8",
     "react-router-dom": "^7.7.1",
+    "recharts": "3.10.1",
     "three": "^0.186.0"
   },
   "devDependencies": {

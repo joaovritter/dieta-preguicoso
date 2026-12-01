@@ -1,19 +1,26 @@
 import type {
   Alimento,
+  Atividade,
+  AtividadeEntrada,
   Autenticacao,
   CalendarioMes,
   Comentario,
   DetalheGrupo,
+  EntradaAtividade,
   EntradaConfirmacao,
+  EntradaConfirmacaoAtividade,
   EntradaPerfil,
   Feed,
   FeedComentarios,
   Grupo,
   Interpretacao,
+  InterpretacaoAtividade,
+  MetodoCalculo,
   MembroComProgresso,
   PedidoAmizade,
   PedidosAmizade,
   Perfil,
+  PontoPeso,
   PerfilPublico,
   Refeicao,
   RefeicaoSalva,
@@ -23,6 +30,7 @@ import type {
   RelatorioMes,
   ResumoDia,
   ResumoSemana,
+  SaldoDia,
 } from './types';
 import { encerraSessao } from './sessao';
 
@@ -136,10 +144,10 @@ async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
   return corpo as T;
 }
 
-function arquivoForm(arquivo: Blob, nome: string, criado_em?: string): FormData {
+function arquivoForm(arquivo: Blob, nome: string, criado_em?: string, campoData = 'criado_em'): FormData {
   const form = new FormData();
   form.append('arquivo', arquivo, nome);
-  if (criado_em !== undefined) form.append('criado_em', criado_em);
+  if (criado_em !== undefined) form.append(campoData, criado_em);
   return form;
 }
 
@@ -225,6 +233,50 @@ export const api = {
 
   resumoMes: (mes?: string) =>
     requisitar<RelatorioMes>(`/resumo/mes${mes === undefined ? '' : `?mes=${encodeURIComponent(mes)}`}`),
+
+  saldoDia: (data: string) => requisitar<SaldoDia>(`/saldo/dia?data=${encodeURIComponent(data)}`),
+
+  atividadeTexto: (texto: string, realizada_em?: string) =>
+    requisitar<InterpretacaoAtividade>('/atividades/texto', {
+      method: 'POST',
+      corpo: realizada_em === undefined ? { texto } : { texto, realizada_em },
+    }),
+
+  atividadeFoto: (arquivo: File, realizada_em?: string) =>
+    requisitar<InterpretacaoAtividade>('/atividades/foto', {
+      method: 'POST',
+      formData: arquivoForm(arquivo, arquivo.name, realizada_em, 'realizada_em'),
+    }),
+
+  atividadeAudio: (audio: Blob, realizada_em?: string) =>
+    requisitar<InterpretacaoAtividade>('/atividades/audio', {
+      method: 'POST',
+      formData: arquivoForm(audio, 'gravacao.webm', realizada_em, 'realizada_em'),
+    }),
+
+  previaAtividades: (atividades: AtividadeEntrada[]) =>
+    requisitar<{ atividades: Array<{ kcal: number; metodo_calculo: MetodoCalculo }> }>('/atividades/previa', {
+      method: 'POST',
+      corpo: { atividades },
+    }),
+
+  confirmarAtividades: (entrada: EntradaConfirmacaoAtividade) =>
+    requisitar<{ entrada: EntradaAtividade; atividades: Atividade[] }>('/atividades/confirmar', {
+      method: 'POST',
+      corpo: entrada,
+    }),
+
+  atividade: (id: string) =>
+    requisitar<{ atividade: Atividade; entrada: EntradaAtividade | null }>(`/atividades/${id}`),
+
+  atualizarAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
+    requisitar<Atividade>(`/atividades/${id}`, { method: 'PATCH', corpo: campos }),
+
+  apagarAtividade: (id: string) => requisitar<void>(`/atividades/${id}`, { method: 'DELETE' }),
+
+  pesagens: () => requisitar<{ pontos: PontoPeso[] }>('/me/peso'),
+
+  registrarPeso: (peso_kg: number) => requisitar<Perfil>('/me/peso', { method: 'POST', corpo: { peso_kg } }),
 
   amigos: () => requisitar<{ amigos: MembroComProgresso[] }>('/amigos'),
 

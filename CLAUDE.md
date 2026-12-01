@@ -62,6 +62,8 @@ Stack completa: `docker compose up -d --build`
 - Frontend estilizado só com MUI (`sx`/`styled`) e o tema de `frontend/src/theme/tema.ts`;
   cores vêm do tema (`paleta(theme)`), nunca hex solto fora dele. Animação com Motion,
   respeitando `useReducedMotion`. Sem CSS puro novo.
+- Todo módulo com entrada por IA usa `gravarSePreguicoso` (backend) e `useFluxoIA` (frontend):
+  o modo preguiçoso vale para tudo.
 
 ## Git
 

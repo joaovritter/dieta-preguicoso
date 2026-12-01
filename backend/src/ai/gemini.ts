@@ -4,6 +4,12 @@ import { AppError } from '../lib/erros.js';
 import type { Alimento } from '../domain/tipos.js';
 import { logFalha, logSucesso, type Contexto, type Entrada } from './log.js';
 import { parsearAlimentos } from './parse.js';
+import { parsearAtividades, parsearAtividadesAudio, parsearAtividadesVisao, type AtividadeLida } from './parseAtividade.js';
+import {
+  INSTRUCAO_ATIVIDADE,
+  PEDE_DESCRICAO_ATIVIDADE,
+  PEDE_TRANSCRICAO_ATIVIDADE,
+} from './promptAtividade.js';
 import { INSTRUCAO, PEDE_DESCRICAO, PEDE_TRANSCRICAO } from './prompt.js';
 import { normalizarMime, parsearAudio, parsearVisao, textoDaResposta } from './respostaGemini.js';
 import {
@@ -14,7 +20,13 @@ import {
   falha,
   type Falha,
 } from './retentativa.js';
-import type { ProvedorIA, ResultadoAudio, ResultadoVisao } from './tipos.js';
+import type {
+  ProvedorIA,
+  ResultadoAudio,
+  ResultadoAudioAtividade,
+  ResultadoVisao,
+  ResultadoVisaoAtividade,
+} from './tipos.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const TEMPO_LIMITE_MS = 90_000;
@@ -182,8 +194,48 @@ async function interpretarAudio(caminho: string, mimetype: string): Promise<Resu
   );
 }
 
+function interpretarAtividadeTexto(texto: string): Promise<AtividadeLida[]> {
+  return interpretar(
+    'texto',
+    INSTRUCAO_ATIVIDADE,
+    [{ text: `<entrada_usuario>${texto}</entrada_usuario>` }],
+    parsearAtividades,
+    (atividades) => atividades.length,
+  );
+}
+
+function interpretarAtividadeImagem(base64: string, mimetype: string): Promise<ResultadoVisaoAtividade> {
+  return interpretar(
+    'foto',
+    INSTRUCAO_ATIVIDADE + PEDE_DESCRICAO_ATIVIDADE,
+    [
+      { text: 'Identifique as atividades físicas desta imagem e leia os números mostrados.' },
+      { inlineData: { mimeType: normalizarMime(mimetype), data: base64 } },
+    ],
+    parsearAtividadesVisao,
+    (visao) => visao.atividades.length,
+  );
+}
+
+async function interpretarAtividadeAudio(caminho: string, mimetype: string): Promise<ResultadoAudioAtividade> {
+  const base64 = await arquivoEmBase64(caminho, 'áudio');
+  return interpretar(
+    'audio',
+    INSTRUCAO_ATIVIDADE + PEDE_TRANSCRICAO_ATIVIDADE,
+    [
+      { text: 'Transcreva o áudio e identifique as atividades físicas que a pessoa disse ter feito.' },
+      { inlineData: { mimeType: normalizarMime(mimetype), data: base64 } },
+    ],
+    parsearAtividadesAudio,
+    (r) => r.atividades.length,
+  );
+}
+
 export const provedorGemini: ProvedorIA = {
   interpretarTexto,
   interpretarImagem,
   interpretarAudio,
+  interpretarAtividadeTexto,
+  interpretarAtividadeImagem,
+  interpretarAtividadeAudio,
 };

@@ -39,6 +39,17 @@ export function IconeSocial() {
   );
 }
 
+export function IconeSaldo() {
+  return (
+    <Icone>
+      <path d="M12 4v16M8 20h8" />
+      <path d="M4 7h16" />
+      <path d="M6 7 3.5 13a2.6 2.6 0 0 0 5 0Z" />
+      <path d="M18 7l-2.5 6a2.6 2.6 0 0 0 5 0Z" />
+    </Icone>
+  );
+}
+
 export function IconeCalendario() {
   return (
     <Icone>

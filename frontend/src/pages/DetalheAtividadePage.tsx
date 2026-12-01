@@ -1,0 +1,261 @@
+import { useEffect, useState } from 'react';
+import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { motion, useReducedMotion } from 'motion/react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../auth/useAuth';
+import { api, mensagemDoErro } from '../lib/api';
+import { milhar } from '../lib/format';
+import { useConfirmacao } from '../components/useConfirmacao';
+import Erro from '../components/Erro';
+import BotaoCta from '../components/ui/BotaoCta';
+import Interruptor from '../components/ui/Interruptor';
+import RotuloSecao from '../components/ui/RotuloSecao';
+import { TIPOS_ATIVIDADE, nomeDoTipo, type CampoNumerico } from '../components/saldo/atividadeForm';
+import {
+  camposAlterados,
+  formDe,
+  textoDaOrigem,
+  textoDoMetodo,
+  voltarParaSaldo,
+  type FormAtividade,
+} from '../components/saldo/detalheAtividade';
+import type { Atividade, EntradaAtividade } from '../lib/types';
+
+const campo = {
+  '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: 'neutro.cartao' },
+  '& input': { fontVariantNumeric: 'tabular-nums' },
+};
+
+const NUMERICOS: Array<{ campo: CampoNumerico; rotulo: string; modo: 'numeric' | 'decimal'; obrigatorio?: boolean }> = [
+  { campo: 'duracao_min', rotulo: 'duração (min)', modo: 'numeric', obrigatorio: true },
+  { campo: 'esforco', rotulo: 'esforço (0–10)', modo: 'numeric' },
+  { campo: 'fc_media', rotulo: 'FC média (bpm)', modo: 'numeric' },
+  { campo: 'distancia_km', rotulo: 'distância (km)', modo: 'decimal' },
+];
+
+export default function DetalheAtividadePage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const reduzir = useReducedMotion() ?? false;
+  const { perfil } = useAuth();
+  const timezone = perfil?.timezone ?? 'UTC';
+  const { confirmar, elemento: confirmacao } = useConfirmacao();
+
+  const [atividade, setAtividade] = useState<Atividade | null>(null);
+  const [entrada, setEntrada] = useState<EntradaAtividade | null>(null);
+  const [form, setForm] = useState<FormAtividade | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    let ativo = true;
+    api
+      .atividade(id)
+      .then((r) => {
+        if (!ativo) return;
+        setAtividade(r.atividade);
+        setEntrada(r.entrada);
+        setForm(formDe(r.atividade));
+      })
+      .catch((falha: unknown) => {
+        if (ativo) setErro(mensagemDoErro(falha));
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [id]);
+
+  const voltarPara = atividade === null ? '/saldo' : voltarParaSaldo(atividade.realizada_em, timezone);
+  const { campos, invalido } = atividade && form ? camposAlterados(atividade, form) : { campos: {}, invalido: true };
+  const podeSalvar = !invalido && Object.keys(campos).length > 0 && !ocupado;
+
+  async function salvar() {
+    if (atividade === null || !podeSalvar) return;
+    setOcupado(true);
+    setErro(null);
+    try {
+      const nova = await api.atualizarAtividade(atividade.id, campos);
+      setAtividade(nova);
+      setForm(formDe(nova));
+    } catch (falha: unknown) {
+      setErro(mensagemDoErro(falha));
+    }
+    setOcupado(false);
+  }
+
+  async function apagar() {
+    if (atividade === null) return;
+    const ok = await confirmar({
+      titulo: 'apagar atividade',
+      texto: 'a atividade sai do saldo do dia. se era a única de um print ou áudio, o arquivo também é apagado.',
+      rotulo: 'apagar',
+    });
+    if (!ok) return;
+    setOcupado(true);
+    try {
+      await api.apagarAtividade(atividade.id);
+      navigate(voltarPara, { replace: true });
+    } catch (falha: unknown) {
+      setErro(mensagemDoErro(falha));
+      setOcupado(false);
+    }
+  }
+
+  function trocarTipo(tipo: string) {
+    if (form === null) return;
+    // Troca o nome junto só se ele ainda era o do catálogo (não sobrescreve nome digitado).
+    const nome = form.nome === nomeDoTipo(form.tipo) || form.nome === '' ? nomeDoTipo(tipo) : form.nome;
+    setForm({ ...form, tipo, nome });
+  }
+
+  const quando =
+    atividade === null
+      ? ''
+      : new Date(atividade.realizada_em).toLocaleString('pt-BR', {
+          timeZone: timezone,
+          day: '2-digit',
+          month: 'long',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+  return (
+    <>
+      {erro !== null && (
+        <Box sx={{ maxWidth: 480, mx: 'auto', px: '22px', pt: '14px' }}>
+          <Erro mensagem={erro} aoFechar={() => setErro(null)} />
+        </Box>
+      )}
+      {atividade === null || form === null ? (
+        <Box sx={{ maxWidth: 480, mx: 'auto', p: '14px 22px' }}>
+          {erro === null ? (
+            <Typography sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>carregando...</Typography>
+          ) : (
+            <ButtonBase onClick={() => navigate(voltarPara)} sx={{ minHeight: 32, fontFamily: 'inherit', fontWeight: 600, fontSize: 13, color: 'text.secondary' }}>
+              ← voltar
+            </ButtonBase>
+          )}
+        </Box>
+      ) : (
+        <Box
+          component={motion.div}
+          initial={reduzir ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: reduzir ? 0 : 0.2 }}
+          sx={{ maxWidth: 480, mx: 'auto', minHeight: '100dvh', p: '14px 22px 26px', display: 'flex', flexDirection: 'column', gap: '24px', bgcolor: 'background.default' }}
+        >
+          <ButtonBase onClick={() => navigate(voltarPara)} sx={{ alignSelf: 'flex-start', minHeight: 32, fontFamily: 'inherit', fontWeight: 600, fontSize: 13, color: 'text.secondary' }}>
+            ← voltar
+          </ButtonBase>
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <Typography component="h1" sx={{ m: 0, fontWeight: 800, fontSize: 32, lineHeight: 1.05, letterSpacing: '-.025em' }}>
+              {atividade.nome}
+            </Typography>
+            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+              {quando}
+              {entrada !== null && ` · ${textoDaOrigem(entrada.tipo_entrada)}`}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px', pb: '14px', borderBottom: '1.6px solid', borderColor: 'text.primary' }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
+              <Typography sx={{ fontWeight: 800, fontSize: 52, lineHeight: 0.9, letterSpacing: '-.035em', fontVariantNumeric: 'tabular-nums' }}>
+                {milhar(atividade.kcal)}
+              </Typography>
+              <Typography sx={{ fontWeight: 600, fontSize: 14, color: 'text.secondary', pb: '6px' }}>kcal</Typography>
+            </Box>
+            <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>calculada {textoDoMetodo(atividade.metodo_calculo)}</Typography>
+          </Box>
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <RotuloSecao>dados</RotuloSecao>
+            <TextField
+              select
+              size="small"
+              label="tipo"
+              value={form.tipo}
+              onChange={(e) => trocarTipo(e.target.value)}
+              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+              sx={campo}
+            >
+              {TIPOS_ATIVIDADE.map((t) => (
+                <option key={t.slug} value={t.slug}>
+                  {t.nome}
+                </option>
+              ))}
+            </TextField>
+            <TextField
+              size="small"
+              label="nome"
+              value={form.nome}
+              onChange={(e) => setForm({ ...form, nome: e.target.value })}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 120 } }}
+              sx={campo}
+            />
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+              {NUMERICOS.map((n) => (
+                <TextField
+                  key={n.campo}
+                  size="small"
+                  label={n.rotulo}
+                  required={n.obrigatorio}
+                  value={form.texto[n.campo]}
+                  onChange={(e) => setForm({ ...form, texto: { ...form.texto, [n.campo]: e.target.value } })}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: n.modo } }}
+                  sx={campo}
+                />
+              ))}
+            </Box>
+            {atividade.kcal_aparelho !== null && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <TextField
+                  size="small"
+                  label="kcal do aparelho"
+                  value={form.texto.kcal_aparelho}
+                  onChange={(e) => setForm({ ...form, texto: { ...form.texto, kcal_aparelho: e.target.value } })}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
+                  sx={campo}
+                />
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                  <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>só calorias ativas</Typography>
+                  <Interruptor ligado={form.ativas === true} aoMudar={(v) => setForm({ ...form, ativas: v })} rotulo="calorias do aparelho são só as ativas" />
+                </Box>
+              </Box>
+            )}
+          </Box>
+
+          {entrada !== null && (entrada.midia_url !== null || entrada.descricao_bruta !== '') && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <RotuloSecao>o que você mandou</RotuloSecao>
+              {entrada.tipo_entrada === 'foto' && entrada.midia_url !== null ? (
+                <Box
+                  component="img"
+                  src={entrada.midia_url}
+                  alt="print enviado"
+                  loading="lazy"
+                  sx={{ width: '100%', height: 'auto', maxHeight: 520, objectFit: 'contain', bgcolor: 'neutro.cartao', borderRadius: '14px', display: 'block' }}
+                />
+              ) : (
+                <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: 'text.secondary' }}>“{entrada.descricao_bruta}”</Typography>
+              )}
+            </Box>
+          )}
+
+          <Box sx={{ display: 'flex', gap: '9px', mt: 'auto' }}>
+            <BotaoCta variante="perigo" disabled={ocupado} onClick={() => void apagar()} sx={{ flex: '0 0 38%' }}>
+              apagar
+            </BotaoCta>
+            <BotaoCta disabled={!podeSalvar} onClick={() => void salvar()} sx={{ flex: 1 }}>
+              {ocupado ? 'salvando...' : 'salvar'}
+            </BotaoCta>
+          </Box>
+        </Box>
+      )}
+      {confirmacao}
+    </>
+  );
+}

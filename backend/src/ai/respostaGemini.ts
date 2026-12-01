@@ -1,5 +1,5 @@
 import { AppError } from '../lib/erros.js';
-import { extrairJson, parsearAlimentos } from './parse.js';
+import { parsearAlimentos, textoOpcional } from './parse.js';
 import type { ResultadoAudio, ResultadoVisao } from './tipos.js';
 
 /**
@@ -30,17 +30,6 @@ export function textoDaResposta(corpo: unknown): string {
     throw new AppError('IA_RESPOSTA_INVALIDA', 'a IA não respondeu nada. mande de novo');
   }
   return texto;
-}
-
-/** Lê uma chave de texto opcional do JSON da IA, sem derrubar o registro se faltar. */
-function textoOpcional(bruto: string, chave: string): string {
-  try {
-    const obj = extrairJson(bruto) as Record<string, unknown>;
-    const valor = obj[chave];
-    return typeof valor === 'string' ? valor.trim() : '';
-  } catch {
-    return '';
-  }
 }
 
 export function parsearVisao(bruto: string): ResultadoVisao {

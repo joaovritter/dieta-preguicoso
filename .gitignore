@@ -7,3 +7,6 @@ build/
 uploads/
 coverage/
 .DS_Store
+
+# mockups do brainstorming
+.superpowers/
