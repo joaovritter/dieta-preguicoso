@@ -132,7 +132,7 @@ export default function ConfiguracoesPage() {
 
       <Secao rotulo="registro">
         <LinhaLista rotulo="modo preguiçoso">
-          <Typography component="span" sx={{ fontSize: 11.5, color: 'text.secondary', mr: '4px' }}>sem confirmação</Typography>
+          <Typography component="span" sx={{ fontSize: 11.5, color: 'text.secondary', mr: '4px' }}>sem confirmação (comida e atividades)</Typography>
           <Interruptor
             rotulo="modo preguiçoso"
             ligado={perfil.modo_preguicoso}

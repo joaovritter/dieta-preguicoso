@@ -13,6 +13,7 @@ import BotaoCta from '../components/ui/BotaoCta';
 import Tela from '../components/ui/Tela';
 import BarrasSaldo from '../components/saldo/BarrasSaldo';
 import ListaAtividades from '../components/saldo/ListaAtividades';
+import RegistrarAtividade from '../components/saldo/RegistrarAtividade';
 import ResumoSaldo from '../components/saldo/ResumoSaldo';
 
 export default function Saldo() {
@@ -71,6 +72,7 @@ export default function Saldo() {
               </BotaoCta>
             </Box>
           )}
+          <RegistrarAtividade data={data} desabilitado={!saldo.perfil_completo} aoGravar={carregar} />
           <ListaAtividades atividades={saldo.atividades} />
         </>
       )}

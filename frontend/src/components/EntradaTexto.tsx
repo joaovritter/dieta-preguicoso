@@ -7,14 +7,21 @@ import BotaoCta from './ui/BotaoCta';
 interface Props {
   aoEnviar: (texto: string) => void;
   aoFechar: () => void;
+  titulo?: string;
+  placeholder?: string;
 }
 
-export default function EntradaTexto({ aoEnviar, aoFechar }: Props) {
+export default function EntradaTexto({
+  aoEnviar,
+  aoFechar,
+  titulo = 'o que você comeu?',
+  placeholder = 'dois ovos mexidos e um pão francês',
+}: Props) {
   const [texto, setTexto] = useState('');
   const vazio = texto.trim().length === 0;
 
   return (
-    <Overlay titulo="o que você comeu?" aoFechar={aoFechar}>
+    <Overlay titulo={titulo} aoFechar={aoFechar}>
       <Box
         component="form"
         sx={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
@@ -29,7 +36,7 @@ export default function EntradaTexto({ aoEnviar, aoFechar }: Props) {
           multiline
           minRows={3}
           value={texto}
-          placeholder="dois ovos mexidos e um pão francês"
+          placeholder={placeholder}
           onChange={(evento) => setTexto(evento.target.value)}
           slotProps={{ inputLabel: { shrink: true } }}
           sx={{ '& .MuiOutlinedInput-root': { borderRadius: '12px', bgcolor: 'neutro.cartao' } }}

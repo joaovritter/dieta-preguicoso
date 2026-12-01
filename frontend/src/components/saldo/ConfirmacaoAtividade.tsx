@@ -1,0 +1,295 @@
+import { useEffect, useRef, useState } from 'react';
+import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import Drawer from '@mui/material/Drawer';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { X } from 'lucide-react';
+import Erro from '../Erro';
+import BotaoCta from '../ui/BotaoCta';
+import RotuloSecao from '../ui/RotuloSecao';
+import { api, mensagemDoErro } from '../../lib/api';
+import { milhar } from '../../lib/format';
+import type { AtividadeEntrada, AtividadeLida, InterpretacaoAtividade } from '../../lib/types';
+import {
+  TIPOS_ATIVIDADE,
+  duracaoValida,
+  lerNumero,
+  linhaVazia,
+  montarConfirmacao,
+  montarPrevia,
+  nomeDoTipo,
+  podeConfirmar,
+} from './atividadeForm';
+
+interface Props {
+  interpretacao: InterpretacaoAtividade;
+  aoConfirmar: (atividades: AtividadeEntrada[]) => Promise<void>;
+  aoDescartar: () => void;
+}
+
+const ATRASO_PREVIA_MS = 400;
+
+interface Linha extends AtividadeLida {
+  chave: number;
+  kcal: number | null;
+}
+
+const ORIGEM = { foto: 'print', audio: 'áudio', texto: 'texto' } as const;
+
+const campo = {
+  '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: 'neutro.cartao' },
+  '& input': { fontVariantNumeric: 'tabular-nums' },
+};
+
+export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDescartar }: Props) {
+  const reduzir = useReducedMotion() ?? false;
+  const proxima = useRef(0);
+  const [linhas, setLinhas] = useState<Linha[]>(() =>
+    interpretacao.atividades.map(({ kcal, metodo_calculo: _metodo, ...lida }) => ({ ...lida, chave: proxima.current++, kcal })),
+  );
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  // Cada edição recalcula a prévia depois de 400 ms parado; só linhas com duração entram.
+  const primeira = useRef(true);
+  useEffect(() => {
+    if (primeira.current) {
+      primeira.current = false;
+      return;
+    }
+    const { indices, atividades } = montarPrevia(linhas);
+    if (atividades.length === 0) {
+      setLinhas((atual) => atual.map((l) => (l.kcal === null ? l : { ...l, kcal: null })));
+      return;
+    }
+    let cancelado = false;
+    const id = window.setTimeout(() => {
+      api
+        .previaAtividades(atividades)
+        .then(({ atividades: kcals }) => {
+          if (cancelado) return;
+          setLinhas((atual) =>
+            atual.map((l, i) => {
+              const pos = indices.indexOf(i);
+              const kcal = pos === -1 ? null : (kcals[pos]?.kcal ?? null);
+              return kcal === l.kcal ? l : { ...l, kcal };
+            }),
+          );
+        })
+        .catch((falha: unknown) => {
+          if (!cancelado) setErro(mensagemDoErro(falha));
+        });
+    }, ATRASO_PREVIA_MS);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(id);
+    };
+    // Só reage a campos editáveis; `kcal` volta da própria prévia e não pode disparar outra.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(linhas.map(({ kcal: _k, ...resto }) => resto))]);
+
+  function editar(chave: number, campos: Partial<AtividadeLida>) {
+    setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, ...campos } : l)));
+  }
+
+  function trocarTipo(l: Linha, tipo: string) {
+    // Troca o nome junto só se ele ainda era o do catálogo (não sobrescreve nome digitado).
+    const nome = l.nome === nomeDoTipo(l.tipo) || l.nome === '' ? nomeDoTipo(tipo) : l.nome;
+    editar(l.chave, { tipo, nome });
+  }
+
+  const pronta = podeConfirmar(linhas);
+  const total = linhas.reduce((soma, l) => soma + (l.kcal ?? 0), 0);
+
+  async function confirmar() {
+    const atividades = montarConfirmacao(linhas);
+    if (atividades === null) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      await aoConfirmar(atividades);
+    } catch (falha: unknown) {
+      setErro(mensagemDoErro(falha));
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <Drawer
+      anchor="bottom"
+      open
+      onClose={aoDescartar}
+      slotProps={{
+        paper: {
+          role: 'dialog',
+          'aria-label': 'confirmar atividades',
+          sx: (t) => ({
+            maxWidth: 480,
+            mx: 'auto',
+            maxHeight: '92dvh',
+            borderRadius: '26px 26px 0 0',
+            bgcolor: 'background.default',
+            backgroundImage: 'none',
+            p: '22px',
+            pb: 'calc(22px + env(safe-area-inset-bottom))',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px',
+            ...t.applyStyles('dark', { borderRadius: '20px 20px 0 0', borderTop: '1px solid', borderColor: 'neutro.borda' }),
+          }),
+        },
+      }}
+    >
+      {erro !== null && <Erro mensagem={erro} aoFechar={() => setErro(null)} />}
+
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+        <RotuloSecao>{`li do seu ${ORIGEM[interpretacao.tipo_entrada]}`}</RotuloSecao>
+        <Typography component="h2" sx={{ m: 0, fontWeight: 700, fontSize: 26, lineHeight: 1.1, letterSpacing: '-.025em' }}>
+          confere aí?
+        </Typography>
+        {interpretacao.descricao_bruta !== '' && (
+          <Typography sx={{ fontSize: 13, lineHeight: 1.45, color: 'text.secondary' }}>“{interpretacao.descricao_bruta}”</Typography>
+        )}
+      </Box>
+
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', minHeight: 0 }}>
+        <AnimatePresence initial={false}>
+          {linhas.map((l) => {
+            const semDuracao = !duracaoValida(l.duracao_min);
+            return (
+              <Box
+                key={l.chave}
+                component={motion.div}
+                layout={!reduzir}
+                initial={reduzir ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduzir ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                transition={{ duration: reduzir ? 0 : 0.2 }}
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  p: '12px',
+                  border: '1.4px solid',
+                  borderColor: semDuracao ? 'error.main' : 'neutro.borda',
+                  borderRadius: '14px',
+                }}
+              >
+                <Box sx={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <TextField
+                    select
+                    size="small"
+                    label="tipo"
+                    value={l.tipo}
+                    onChange={(e) => trocarTipo(l, e.target.value)}
+                    slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+                    sx={{ ...campo, flex: 1 }}
+                  >
+                    {TIPOS_ATIVIDADE.map((t) => (
+                      <option key={t.slug} value={t.slug}>
+                        {t.nome}
+                      </option>
+                    ))}
+                  </TextField>
+                  <ButtonBase
+                    aria-label="remover atividade"
+                    onClick={() => setLinhas((atual) => atual.filter((x) => x.chave !== l.chave))}
+                    sx={{ width: 36, height: 36, borderRadius: '10px', color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </ButtonBase>
+                </Box>
+                <TextField
+                  size="small"
+                  label="nome"
+                  value={l.nome}
+                  onChange={(e) => editar(l.chave, { nome: e.target.value })}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 120 } }}
+                  sx={campo}
+                />
+                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                  <TextField
+                    size="small"
+                    label="duração (min)"
+                    required
+                    error={semDuracao}
+                    helperText={semDuracao ? 'informe a duração' : undefined}
+                    value={l.duracao_min ?? ''}
+                    onChange={(e) => editar(l.chave, { duracao_min: lerNumero(e.target.value) })}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
+                    sx={campo}
+                  />
+                  <TextField
+                    size="small"
+                    label="esforço (0–10)"
+                    value={l.esforco ?? ''}
+                    onChange={(e) => editar(l.chave, { esforco: lerNumero(e.target.value) })}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
+                    sx={campo}
+                  />
+                  <TextField
+                    size="small"
+                    label="FC média (bpm)"
+                    value={l.fc_media ?? ''}
+                    onChange={(e) => editar(l.chave, { fc_media: lerNumero(e.target.value) })}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
+                    sx={campo}
+                  />
+                  <TextField
+                    size="small"
+                    label="distância (km)"
+                    value={l.distancia_km ?? ''}
+                    onChange={(e) => editar(l.chave, { distancia_km: lerNumero(e.target.value) })}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
+                    sx={campo}
+                  />
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: '5px' }}>
+                  <Typography sx={{ fontWeight: 700, fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>
+                    {l.kcal === null ? '—' : milhar(l.kcal)}
+                  </Typography>
+                  <Typography sx={{ fontWeight: 500, fontSize: 11, color: 'text.secondary' }}>kcal</Typography>
+                </Box>
+              </Box>
+            );
+          })}
+        </AnimatePresence>
+
+        <ButtonBase
+          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null }])}
+          sx={{
+            minHeight: 44,
+            border: '1.4px dashed',
+            borderColor: 'neutro.borda',
+            borderRadius: '11px',
+            fontFamily: 'inherit',
+            fontWeight: 500,
+            fontSize: 12.5,
+            color: 'text.secondary',
+            '&:hover': { borderColor: 'text.primary', color: 'text.primary' },
+          }}
+        >
+          + adicionar atividade
+        </ButtonBase>
+      </Box>
+
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '6px', pt: '12px', borderTop: '1.6px solid', borderColor: 'text.primary' }}>
+        <Typography sx={{ fontWeight: 800, fontSize: 34, lineHeight: 0.9, letterSpacing: '-.035em', fontVariantNumeric: 'tabular-nums' }}>
+          {milhar(total)}
+        </Typography>
+        <Typography sx={{ fontWeight: 600, fontSize: 13, color: 'text.secondary', pb: '3px' }}>kcal gastas</Typography>
+      </Box>
+
+      <Box sx={{ display: 'flex', gap: '9px' }}>
+        <BotaoCta variante="perigo" disabled={salvando} onClick={aoDescartar} sx={{ flex: '0 0 38%' }}>
+          descartar
+        </BotaoCta>
+        <BotaoCta disabled={!pronta || salvando} onClick={() => void confirmar()} sx={{ flex: 1 }}>
+          {salvando ? 'salvando...' : 'confirmar'}
+        </BotaoCta>
+      </Box>
+    </Drawer>
+  );
+}
