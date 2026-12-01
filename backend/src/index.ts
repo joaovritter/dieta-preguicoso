@@ -1,9 +1,7 @@
 import { criarApp } from './app.js';
 import { env } from './env.js';
 import { pool } from './db/index.js';
-import { expirarMidiasAntigasAtividades } from './repos/atividades.js';
-import { apagarMidiaSeOrfa, limparMidiasOrfas } from './repos/midias.js';
-import { expirarMidiasAntigas } from './repos/registros.js';
+import { expirarMidias, limparMidiasOrfas } from './repos/midias.js';
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -14,18 +12,9 @@ const UM_DIA_MS = 24 * 60 * 60 * 1000;
 async function limparMidias(): Promise<void> {
   try {
     const limite = new Date(Date.now() - env.retencaoMidiaDias * UM_DIA_MS);
-    // Zera as colunas e devolve as URLs num só statement por tabela; só então apaga os arquivos.
-    const urls = [...(await expirarMidiasAntigas(limite)), ...(await expirarMidiasAntigasAtividades(limite))];
-    let apagados = 0;
-    for (const url of urls) {
-      try {
-        // Se sobrou outra referência, o arquivo ainda é de alguém (conferido sob a trava da URL).
-        if (await apagarMidiaSeOrfa(url)) apagados++;
-      } catch (e) {
-        console.error('[limpeza]', url, e);
-      }
-    }
-    if (urls.length > 0) console.log(`[limpeza] ${apagados} mídia(s) removida(s)`);
+    // Zera as referências vencidas e apaga os arquivos sem referência, uma URL por transação sob trava.
+    const apagados = await expirarMidias(limite);
+    if (apagados > 0) console.log(`[limpeza] ${apagados} mídia(s) removida(s)`);
 
     // Uploads de interpretações descartadas nunca foram referenciados: varre a pasta.
     const orfas = await limparMidiasOrfas();

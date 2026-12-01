@@ -259,6 +259,10 @@ Copie os dumps para fora da VPS de vez em quando — backup que mora no mesmo di
 
 ## Restaurar
 
+Pare o backend antes (`docker compose stop backend`) e suba de novo depois (`docker compose start backend`):
+restaurando com a API no ar, a limpeza diária de mídias pode enxergar um banco meio carregado e
+apagar arquivos que ainda serão referenciados.
+
 ```bash
 gunzip -c ~/backups/dieta-2026-09-10.sql.gz | docker compose exec -T postgres psql -U dieta -d dieta
 ```

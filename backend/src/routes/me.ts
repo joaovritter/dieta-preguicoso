@@ -8,8 +8,7 @@ import { timezoneValida } from '../domain/tempo.js';
 import { OBJETIVOS, SEXOS, type Perfil } from '../domain/tipos.js';
 import { conferirSenha, hashSenha } from '../lib/auth.js';
 import { AppError } from '../lib/erros.js';
-import { uploadImagem, urlDaMidia, caminhoDaMidia } from '../lib/uploads.js';
-import { apagarMidiaSeOrfa } from '../repos/midias.js';
+import { uploadImagem, urlDaMidia } from '../lib/uploads.js';
 import { listarPesagens, registrarPesagem } from '../repos/peso.js';
 import { donoDoRegistro, listarComentariosDoUsuario } from '../repos/interacoes.js';
 import { apagarSalvo, listarSalvos, salvarRegistro } from '../repos/refeicoesSalvas.js';
@@ -144,8 +143,7 @@ rotasMe.post('/foto', comUpload(uploadImagem), async (req, res, next) => {
 
     const linha = await atualizarFotoPerfil(perfil.id, urlDaMidia(arquivo.filename));
 
-    // Troca por cima de uma foto antiga: apaga o arquivo anterior do disco.
-    if (perfil.foto_url) await apagarMidiaSeOrfa(perfil.foto_url).catch(() => undefined);
+    // `atualizarFotoPerfil` já apaga do disco a foto anterior, sob a trava da URL.
 
     res.json(paraPerfil(linha));
   } catch (e) {
@@ -158,8 +156,6 @@ rotasMe.delete('/foto', async (req, res, next) => {
   try {
     const perfil = perfilDe(req);
     const linha = await atualizarFotoPerfil(perfil.id, null);
-
-    if (perfil.foto_url) await apagarMidiaSeOrfa(perfil.foto_url).catch(() => undefined);
 
     res.json(paraPerfil(linha));
   } catch (e) {

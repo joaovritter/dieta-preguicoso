@@ -22,7 +22,7 @@ import {
   inserirEntradaComAtividades,
   type NovaAtividade,
 } from '../repos/atividades.js';
-import { apagarMidiaSeOrfa, midiaJaReferenciada, travarMidia } from '../repos/midias.js';
+import { midiaJaReferenciada, travarMidia } from '../repos/midias.js';
 
 export const rotasAtividades: Router = Router();
 
@@ -325,10 +325,8 @@ rotasAtividades.patch('/:id', async (req, res, next) => {
 rotasAtividades.delete('/:id', async (req, res, next) => {
   try {
     const id = idSchema.parse(req.params.id);
-    const { apagou, midiaOrfa } = await apagarAtividade(perfilDe(req).id, id);
-    if (!apagou) throw new AppError('NAO_ENCONTRADO', 'atividade não encontrada');
-
-    if (midiaOrfa) await apagarMidiaSeOrfa(midiaOrfa).catch(() => undefined);
+    // O arquivo de mídia órfão é apagado dentro de `apagarAtividade`, sob a trava da URL.
+    if (!(await apagarAtividade(perfilDe(req).id, id))) throw new AppError('NAO_ENCONTRADO', 'atividade não encontrada');
     res.status(204).end();
   } catch (e) {
     next(e);

@@ -24,14 +24,13 @@ import { limiteTaxa, porUsuario } from '../middleware/limiteTaxa.js';
 import {
   apagarRegistro,
   atualizarRegistro,
-  buscarRegistro,
   buscarRegistrosPorMidia,
   criarRegistros,
   inserirRegistros,
   lerPorIds,
   listarNoIntervalo,
 } from '../repos/registros.js';
-import { apagarMidiaSeOrfa, midiaJaReferenciada, travarMidia } from '../repos/midias.js';
+import { midiaJaReferenciada, travarMidia } from '../repos/midias.js';
 import { buscarRefeicao, listarRefeicoes } from '../repos/refeicoes.js';
 
 export const rotasRegistros: Router = Router();
@@ -242,6 +241,19 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
     const agora = new Date();
     const base = lerCriadoEm(req.body);
 
+    // Fora da transação: não depende da trava, e `listarRefeicoes` usa o pool — dentro dela
+    // cada confirmar seguraria uma conexão pedindo outra e o pool (max 10) travaria a API.
+    const refeicoes = await listarRefeicoes(perfil.id);
+    const itens = dados.grupos.map((g) => {
+      const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
+      if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
+      return {
+        refeicao_id: refeicao.id,
+        alimentos: g.alimentos,
+        criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
+      };
+    });
+
     // Tudo numa transação, sob a trava da URL: dois confirmar simultâneos com a mesma
     // mídia se serializam e o segundo enxerga o que o primeiro gravou.
     const r = await transacao<{ status: 200; registros: Registro[] } | { status: 201; ids: string[] }>(async (c) => {
@@ -256,17 +268,6 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
           throw new AppError('VALIDACAO', 'midia_url inválida');
         }
       }
-
-      const refeicoes = await listarRefeicoes(perfil.id);
-      const itens = dados.grupos.map((g) => {
-        const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
-        if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
-        return {
-          refeicao_id: refeicao.id,
-          alimentos: g.alimentos,
-          criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
-        };
-      });
 
       const ids = await inserirRegistros(
         c,
@@ -320,12 +321,8 @@ rotasRegistros.delete('/:id', async (req, res, next) => {
     const perfil = perfilDe(req);
     const id = z.uuid('id inválido').parse(req.params.id);
 
-    // Lê antes de apagar para saber qual mídia limpar do disco depois.
-    const registro = await buscarRegistro(perfil.id, id);
-    const apagou = await apagarRegistro(perfil.id, id);
-    if (!apagou) throw new AppError('NAO_ENCONTRADO', 'registro não encontrado');
-
-    if (registro?.midia_url) await apagarMidiaSeOrfa(registro.midia_url).catch(() => undefined);
+    // O arquivo de mídia órfão é apagado dentro de `apagarRegistro`, sob a trava da URL.
+    if (!(await apagarRegistro(perfil.id, id))) throw new AppError('NAO_ENCONTRADO', 'registro não encontrado');
     res.status(204).end();
   } catch (e) {
     next(e);

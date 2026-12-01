@@ -13,11 +13,12 @@ function opcional(nome: string, padrao: string): string {
   return v && v.trim() !== '' ? v : padrao;
 }
 
-function numero(nome: string, padrao: number): number {
+function numero(nome: string, padrao: number, minimo?: number): number {
   const v = process.env[nome];
   if (!v) return padrao;
   const n = Number(v);
   if (!Number.isFinite(n)) throw new Error(`Variável ${nome} não é um número: ${v}`);
+  if (minimo !== undefined && n < minimo) throw new Error(`Variável ${nome} deve ser >= ${minimo}: ${v}`);
   return n;
 }
 
@@ -49,7 +50,7 @@ export const env = {
   /** Dias de retenção de fotos/áudios. 0 = apaga logo após processar. */
   retencaoMidiaDias: numero('RETENCAO_MIDIA_DIAS', 30),
   /** Dias até apagar uploads que nenhuma linha referencia (interpretação descartada). */
-  retencaoOrfasDias: numero('RETENCAO_ORFAS_DIAS', 30),
+  retencaoOrfasDias: numero('RETENCAO_ORFAS_DIAS', 30, 1),
   origensPermitidas: opcional('ORIGENS_PERMITIDAS', '*')
     .split(',')
     .map((s) => s.trim())

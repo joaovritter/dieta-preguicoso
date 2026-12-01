@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import { recalcularCaloriasDosAlimentos, somarTotais } from '../domain/nutricao.js';
 import { paraPerfilPublico } from '../domain/social.js';
+import { apagarMidiaSeOrfaTravada, travarMidia } from './midias.js';
 import { SQL_TOTAL_AMIGOS, SQL_TOTAL_POSTS } from './social.js';
 import type {
   Alimento,
@@ -92,36 +93,34 @@ export async function inserirRegistros(
   base: BaseRegistros,
   itens: ItemRegistro[],
 ): Promise<string[]> {
-  {
-    const novos: string[] = [];
-    for (const item of itens) {
-      const t = somarTotais(item.alimentos);
-      const r = await c.query<{ id: string }>(
-        `INSERT INTO registros_alimentares
-           (user_id, tipo_entrada, refeicao_id, descricao_bruta, midia_url, alimentos_detectados,
-            calorias_total, carboidrato_total_g, proteina_total_g, gordura_total_g, criado_em)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
-         RETURNING id`,
-        [
-          base.userId,
-          base.tipo_entrada,
-          item.refeicao_id,
-          base.descricao_bruta,
-          base.midia_url,
-          JSON.stringify(item.alimentos),
-          t.calorias,
-          t.carboidrato_g,
-          t.proteina_g,
-          t.gordura_g,
-          item.criado_em,
-        ],
-      );
-      const id = r.rows[0]?.id;
-      if (!id) throw new Error('INSERT em registros_alimentares não devolveu linha');
-      novos.push(id);
-    }
-    return novos;
+  const novos: string[] = [];
+  for (const item of itens) {
+    const t = somarTotais(item.alimentos);
+    const r = await c.query<{ id: string }>(
+      `INSERT INTO registros_alimentares
+         (user_id, tipo_entrada, refeicao_id, descricao_bruta, midia_url, alimentos_detectados,
+          calorias_total, carboidrato_total_g, proteina_total_g, gordura_total_g, criado_em)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
+       RETURNING id`,
+      [
+        base.userId,
+        base.tipo_entrada,
+        item.refeicao_id,
+        base.descricao_bruta,
+        base.midia_url,
+        JSON.stringify(item.alimentos),
+        t.calorias,
+        t.carboidrato_g,
+        t.proteina_g,
+        t.gordura_g,
+        item.criado_em,
+      ],
+    );
+    const id = r.rows[0]?.id;
+    if (!id) throw new Error('INSERT em registros_alimentares não devolveu linha');
+    novos.push(id);
   }
+  return novos;
 }
 
 export async function listarNoIntervalo(
@@ -173,12 +172,24 @@ export async function atualizarRegistro(
   return linha ? porId(linha.id) : null;
 }
 
+/**
+ * Apaga o registro e, na mesma transação e sob a trava da URL, o arquivo de mídia que
+ * ficou sem referência. Tomar a trava antes do DELETE fecha a janela em que outra pessoa
+ * poderia confirmar com a mesma URL entre a remoção da referência e a checagem.
+ */
 export async function apagarRegistro(userId: string, id: string): Promise<boolean> {
-  const linhas = await consultar<{ id: string }>(
-    'DELETE FROM registros_alimentares WHERE id = $1 AND user_id = $2 RETURNING id',
-    [id, userId],
-  );
-  return linhas.length > 0;
+  return transacao(async (c) => {
+    const atual = await c.query<{ midia_url: string | null }>(
+      'SELECT midia_url FROM registros_alimentares WHERE id = $1 AND user_id = $2',
+      [id, userId],
+    );
+    const url = atual.rows[0]?.midia_url ?? null;
+    if (url) await travarMidia(c, url);
+    const r = await c.query('DELETE FROM registros_alimentares WHERE id = $1 AND user_id = $2', [id, userId]);
+    if (r.rowCount === 0) return false;
+    if (url) await apagarMidiaSeOrfaTravada(c, url);
+    return true;
+  });
 }
 
 /** Registros do usuário que usam essa mídia (retry idempotente do confirmar). */
@@ -192,22 +203,6 @@ export async function buscarRegistrosPorMidia(
     [userId, midiaUrl],
   );
   return r.rows.map(paraRegistro);
-}
-
-/**
- * Zera a mídia das linhas fora da janela de retenção e devolve as URLs que tinham,
- * num só statement: nada se perde entre ler e zerar. O chamador apaga os arquivos.
- */
-export async function expirarMidiasAntigas(antesDe: Date): Promise<string[]> {
-  const linhas = await consultar<{ midia_url: string }>(
-    `UPDATE registros_alimentares r SET midia_url = NULL
-     FROM (SELECT id, midia_url FROM registros_alimentares
-           WHERE midia_url IS NOT NULL AND criado_em < $1 FOR UPDATE) v
-     WHERE r.id = v.id
-     RETURNING v.midia_url`,
-    [antesDe],
-  );
-  return linhas.map((l) => l.midia_url);
 }
 
 interface LinhaPost extends LinhaRegistro {

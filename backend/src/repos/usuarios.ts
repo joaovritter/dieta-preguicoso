@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto';
-import { consultar, consultarUm, pool } from '../db/index.js';
+import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import { AppError } from '../lib/erros.js';
 import type { Perfil } from '../domain/tipos.js';
+import { apagarMidiaSeOrfaTravada, travarMidia } from './midias.js';
 import { semearRefeicoes } from './refeicoes.js';
 
 export interface LinhaUsuario {
@@ -224,17 +225,28 @@ export async function atualizarUsuario(
   return linha;
 }
 
-/** `fotoUrl: null` remove a foto (o cliente cai no avatar de iniciais). */
+/**
+ * `fotoUrl: null` remove a foto (o cliente cai no avatar de iniciais). A foto anterior
+ * é apagada do disco na mesma transação que tira a referência, sob a trava da URL antiga.
+ */
 export async function atualizarFotoPerfil(
   id: string,
   fotoUrl: string | null,
 ): Promise<LinhaUsuario> {
-  const linha = await consultarUm<LinhaUsuario>(
-    `UPDATE users SET foto_url = $2 WHERE id = $1 RETURNING ${COLUNAS}`,
-    [id, fotoUrl],
-  );
-  if (!linha) throw new Error('usuário não encontrado');
-  return linha;
+  return transacao(async (c) => {
+    const atual = await c.query<{ foto_url: string | null }>('SELECT foto_url FROM users WHERE id = $1', [id]);
+    const antiga = atual.rows[0]?.foto_url ?? null;
+    const trocou = antiga !== null && antiga !== fotoUrl;
+    if (trocou) await travarMidia(c, antiga);
+    const r = await c.query<LinhaUsuario>(
+      `UPDATE users SET foto_url = $2 WHERE id = $1 RETURNING ${COLUNAS}`,
+      [id, fotoUrl],
+    );
+    const linha = r.rows[0];
+    if (!linha) throw new Error('usuário não encontrado');
+    if (trocou) await apagarMidiaSeOrfaTravada(c, antiga);
+    return linha;
+  });
 }
 
 export async function atualizarSenha(id: string, passwordHash: string): Promise<void> {

@@ -3,6 +3,7 @@ import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import type { SlugAtividade } from '../domain/catalogoAtividades.js';
 import type { MetodoCalculo, PerfilUsado } from '../domain/gasto.js';
 import type { TipoEntrada } from '../domain/tipos.js';
+import { apagarMidiaSeOrfaTravada, travarMidia } from './midias.js';
 
 export interface Atividade {
   id: string;
@@ -103,38 +104,36 @@ export async function inserirEntradaComAtividades(
   atividades: NovaAtividade[],
   realizadaEm: Date,
 ): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] }> {
-  {
-    const e = await c.query<LinhaEntrada>(
-      `INSERT INTO entradas_atividade (user_id, tipo_entrada, descricao_bruta, midia_url)
-       VALUES ($1, $2, $3, $4)
-       RETURNING ${COLUNAS_ENTRADA}`,
-      [userId, entrada.tipo_entrada, entrada.descricao_bruta, entrada.midia_url],
-    );
-    const nova = e.rows[0];
-    if (!nova) throw new Error('INSERT em entradas_atividade não devolveu linha');
+  const e = await c.query<LinhaEntrada>(
+    `INSERT INTO entradas_atividade (user_id, tipo_entrada, descricao_bruta, midia_url)
+     VALUES ($1, $2, $3, $4)
+     RETURNING ${COLUNAS_ENTRADA}`,
+    [userId, entrada.tipo_entrada, entrada.descricao_bruta, entrada.midia_url],
+  );
+  const nova = e.rows[0];
+  if (!nova) throw new Error('INSERT em entradas_atividade não devolveu linha');
 
-    // Uma só instrução com todas as linhas: 14 parâmetros por atividade.
-    const params: unknown[] = [];
-    const valores = atividades.map((a, i) => {
-      const b = i * 14;
-      params.push(
-        userId, nova.id, a.tipo, a.nome, a.duracao_min, a.esforco, a.fc_media, a.distancia_km,
-        a.kcal_aparelho, a.kcal_aparelho_ativas, a.kcal, a.metodo_calculo,
-        JSON.stringify(a.perfil_usado), realizadaEm,
-      );
-      const p = (n: number) => `$${b + n}`;
-      return `(${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}::jsonb, ${p(14)})`;
-    });
-    const r = await c.query<LinhaAtividade>(
-      `INSERT INTO atividades
-         (user_id, entrada_id, tipo, nome, duracao_min, esforco, fc_media, distancia_km,
-          kcal_aparelho, kcal_aparelho_ativas, kcal, metodo_calculo, perfil_usado, realizada_em)
-       VALUES ${valores.join(', ')}
-       RETURNING ${COLUNAS}`,
-      params,
+  // Uma só instrução com todas as linhas: 14 parâmetros por atividade.
+  const params: unknown[] = [];
+  const valores = atividades.map((a, i) => {
+    const b = i * 14;
+    params.push(
+      userId, nova.id, a.tipo, a.nome, a.duracao_min, a.esforco, a.fc_media, a.distancia_km,
+      a.kcal_aparelho, a.kcal_aparelho_ativas, a.kcal, a.metodo_calculo,
+      JSON.stringify(a.perfil_usado), realizadaEm,
     );
-    return { entrada: paraEntrada(nova), atividades: r.rows.map(paraAtividade) };
-  }
+    const p = (n: number) => `$${b + n}`;
+    return `(${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}::jsonb, ${p(14)})`;
+  });
+  const r = await c.query<LinhaAtividade>(
+    `INSERT INTO atividades
+       (user_id, entrada_id, tipo, nome, duracao_min, esforco, fc_media, distancia_km,
+        kcal_aparelho, kcal_aparelho_ativas, kcal, metodo_calculo, perfil_usado, realizada_em)
+     VALUES ${valores.join(', ')}
+     RETURNING ${COLUNAS}`,
+    params,
+  );
+  return { entrada: paraEntrada(nova), atividades: r.rows.map(paraAtividade) };
 }
 
 export async function buscarAtividade(
@@ -188,30 +187,34 @@ export async function atualizarAtividade(
 }
 
 /**
- * Apaga a atividade; se a entrada ficou sem nenhuma, apaga a entrada também e devolve o
- * `midia_url` dela — o chamador remove o arquivo depois do commit.
+ * Apaga a atividade; se a entrada ficou sem nenhuma, apaga a entrada também e, na mesma
+ * transação e sob a trava da URL, o arquivo de mídia que ficou sem referência.
  */
-export async function apagarAtividade(
-  userId: string,
-  id: string,
-): Promise<{ apagou: boolean; midiaOrfa: string | null }> {
+export async function apagarAtividade(userId: string, id: string): Promise<boolean> {
   return transacao(async (c) => {
     const d = await c.query<{ entrada_id: string | null }>(
       'DELETE FROM atividades WHERE id = $1 AND user_id = $2 RETURNING entrada_id',
       [id, userId],
     );
     const apagada = d.rows[0];
-    if (!apagada) return { apagou: false, midiaOrfa: null };
-    if (!apagada.entrada_id) return { apagou: true, midiaOrfa: null };
+    if (!apagada) return false;
+    if (!apagada.entrada_id) return true;
 
-    const e = await c.query<{ midia_url: string | null }>(
-      `DELETE FROM entradas_atividade e
-       WHERE e.id = $1 AND e.user_id = $2
-         AND NOT EXISTS (SELECT 1 FROM atividades a WHERE a.entrada_id = e.id)
-       RETURNING e.midia_url`,
+    // A trava vem antes de remover a referência (DELETE da entrada).
+    const m = await c.query<{ midia_url: string | null }>(
+      'SELECT midia_url FROM entradas_atividade WHERE id = $1 AND user_id = $2',
       [apagada.entrada_id, userId],
     );
-    return { apagou: true, midiaOrfa: e.rows[0]?.midia_url ?? null };
+    const url = m.rows[0]?.midia_url ?? null;
+    if (url) await travarMidia(c, url);
+    await c.query(
+      `DELETE FROM entradas_atividade e
+       WHERE e.id = $1 AND e.user_id = $2
+         AND NOT EXISTS (SELECT 1 FROM atividades a WHERE a.entrada_id = e.id)`,
+      [apagada.entrada_id, userId],
+    );
+    if (url) await apagarMidiaSeOrfaTravada(c, url);
+    return true;
   });
 }
 
@@ -248,17 +251,4 @@ export async function buscarEntradaPorMidia(
     [e.id, userId],
   );
   return { entrada: paraEntrada(e), atividades: linhas.rows.map(paraAtividade) };
-}
-
-/** Mesmo contrato de `expirarMidiasAntigas` dos registros. */
-export async function expirarMidiasAntigasAtividades(antesDe: Date): Promise<string[]> {
-  const linhas = await consultar<{ midia_url: string }>(
-    `UPDATE entradas_atividade e SET midia_url = NULL
-     FROM (SELECT id, midia_url FROM entradas_atividade
-           WHERE midia_url IS NOT NULL AND criado_em < $1 FOR UPDATE) v
-     WHERE e.id = v.id
-     RETURNING v.midia_url`,
-    [antesDe],
-  );
-  return linhas.map((l) => l.midia_url);
 }

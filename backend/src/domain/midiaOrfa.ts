@@ -9,3 +9,10 @@ export function arquivosVencidos(
   const limite = agora.getTime() - dias * UM_DIA_MS;
   return arquivos.filter((a) => a.mtime.getTime() < limite).map((a) => a.nome);
 }
+
+/** Nome gerado pelo upload: `<uuid>.<ext>`. Qualquer outra coisa na pasta não é nossa. */
+const NOME_DE_UPLOAD = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,8}$/;
+
+export function ehNomeDeUpload(nome: string): boolean {
+  return NOME_DE_UPLOAD.test(nome);
+}
