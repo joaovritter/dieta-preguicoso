@@ -17,6 +17,7 @@ import PerfilPublico from './pages/PerfilPublico';
 import Saldo from './pages/Saldo';
 import Social from './pages/Social';
 import DetalheItemPage from './pages/DetalheItemPage';
+import DetalheAtividadePage from './pages/DetalheAtividadePage';
 import MetasPage from './pages/perfil/MetasPage';
 import DadosPage from './pages/perfil/DadosPage';
 import RefeicoesPage from './pages/perfil/RefeicoesPage';
@@ -67,7 +68,9 @@ function Rotas() {
         }
       />
 
-      <Route path="/configuracoes" element={<Protegida><ConfiguracoesPage /></Protegida>} />
+      <Route path="/atividades/:id" element={<Protegida><DetalheAtividadePage /></Protegida>} />
+
+      <Route path="/configuracoes"element={<Protegida><ConfiguracoesPage /></Protegida>} />
       <Route path="/perfil/metas" element={<Protegida><MetasPage /></Protegida>} />
       <Route path="/perfil/dados" element={<Protegida><DadosPage /></Protegida>} />
       <Route path="/perfil/refeicoes" element={<Protegida><RefeicoesPage /></Protegida>} />
