@@ -3,6 +3,7 @@ import { criarApp } from './app.js';
 import { env } from './env.js';
 import { pool } from './db/index.js';
 import { caminhoDaMidia } from './lib/uploads.js';
+import { limparMidiasAntigasAtividades, midiasAntigasAtividades } from './repos/atividades.js';
 import { limparMidiasAntigas, midiasAntigas } from './repos/registros.js';
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
@@ -14,7 +15,7 @@ const UM_DIA_MS = 24 * 60 * 60 * 1000;
 async function limparMidias(): Promise<void> {
   try {
     const limite = new Date(Date.now() - env.retencaoMidiaDias * UM_DIA_MS);
-    const urls = await midiasAntigas(limite);
+    const urls = [...(await midiasAntigas(limite)), ...(await midiasAntigasAtividades(limite))];
     if (urls.length === 0) return;
 
     for (const url of urls) {
@@ -22,6 +23,7 @@ async function limparMidias(): Promise<void> {
       if (caminho) await unlink(caminho).catch(() => undefined);
     }
     await limparMidiasAntigas(limite);
+    await limparMidiasAntigasAtividades(limite);
     console.log(`[limpeza] ${urls.length} mídia(s) removida(s)`);
   } catch (e) {
     console.error('[limpeza]', e);

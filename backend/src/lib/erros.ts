@@ -14,6 +14,7 @@ export type CodigoErro =
   | 'ARQUIVO_INVALIDO'
   | 'LIMITE_EXCEDIDO'
   | 'REFEICAO_EM_USO'
+  | 'PERFIL_INCOMPLETO'
   | 'ERRO_INTERNO';
 
 const STATUS_PADRAO: Record<CodigoErro, number> = {
@@ -33,6 +34,7 @@ const STATUS_PADRAO: Record<CodigoErro, number> = {
   ARQUIVO_INVALIDO: 400,
   LIMITE_EXCEDIDO: 429,
   REFEICAO_EM_USO: 409,
+  PERFIL_INCOMPLETO: 400,
   ERRO_INTERNO: 500,
 };
 
