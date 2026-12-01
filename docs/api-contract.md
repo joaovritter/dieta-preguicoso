@@ -290,6 +290,9 @@ na mesma ordem do envio. Conta pura, sem IA e sem gravar.
 Body: `{ tipo_entrada, descricao_bruta, midia_url?, realizada_em?, atividades: AtividadeEntrada[] }` (1..20)
 → `201 { entrada: EntradaAtividade, atividades: Atividade[] }`. `midia_url` só vale se for um
 `/uploads/...` do próprio servidor (`400 VALIDACAO` caso contrário).
+Também é `400 VALIDACAO` quando o `midia_url` já está referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto_url`
+(arquivo de outra linha, p. ex. visto no feed): só vale o upload recém-feito desta interpretação. Ao apagar atividade ou limpar mídias
+antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar.
 
 ### `GET /api/atividades/:id` → `200 { atividade: Atividade, entrada: EntradaAtividade | null }`
 

@@ -1,5 +1,5 @@
 import type { Atividade, AtividadeEntrada, MetodoCalculo, TipoEntrada } from '../../lib/types';
-import { lerNumero, rascunhoDe, type Rascunho } from './atividadeForm';
+import { kcalAparelhoValida, lerNumero, rascunhoDe, type Rascunho } from './atividadeForm';
 
 const METODO: Record<MetodoCalculo, string> = {
   frequencia_cardiaca: 'pela frequência cardíaca média (Keytel 2005)',
@@ -35,10 +35,11 @@ export interface FormAtividade {
   tipo: string;
   nome: string;
   texto: Rascunho;
+  ativas: boolean | null;
 }
 
 export function formDe(a: Atividade): FormAtividade {
-  return { tipo: a.tipo, nome: a.nome, texto: rascunhoDe(a) };
+  return { tipo: a.tipo, nome: a.nome, texto: rascunhoDe(a), ativas: a.kcal_aparelho_ativas };
 }
 
 /**
@@ -58,7 +59,7 @@ export function camposAlterados(a: Atividade, f: FormAtividade): { campos: Parti
   else if (duracao !== a.duracao_min) campos.duracao_min = duracao;
 
   const opcional = (
-    campo: 'esforco' | 'fc_media' | 'distancia_km',
+    campo: 'esforco' | 'fc_media' | 'distancia_km' | 'kcal_aparelho',
     valido: (n: number) => boolean,
   ) => {
     const n = lerNumero(f.texto[campo]);
@@ -68,5 +69,7 @@ export function camposAlterados(a: Atividade, f: FormAtividade): { campos: Parti
   opcional('esforco', (n) => Number.isInteger(n) && n >= 0 && n <= 10);
   opcional('fc_media', (n) => Number.isInteger(n) && n >= 40 && n <= 230);
   opcional('distancia_km', (n) => n > 0 && n <= 9999.99);
+  opcional('kcal_aparelho', kcalAparelhoValida);
+  if (f.ativas !== a.kcal_aparelho_ativas) campos.kcal_aparelho_ativas = f.ativas;
   return { campos, invalido };
 }

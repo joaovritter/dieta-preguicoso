@@ -11,7 +11,9 @@ import BotaoCta from '../ui/BotaoCta';
 import RotuloSecao from '../ui/RotuloSecao';
 import { api, mensagemDoErro } from '../../lib/api';
 import { milhar } from '../../lib/format';
-import type { AtividadeEntrada, AtividadeLida, InterpretacaoAtividade } from '../../lib/types';
+import type { AtividadeEntrada, AtividadeLida, InterpretacaoAtividade, MetodoCalculo } from '../../lib/types';
+import Interruptor from '../ui/Interruptor';
+import { textoDoMetodo } from './detalheAtividade';
 import {
   TIPOS_ATIVIDADE,
   duracaoValida,
@@ -38,6 +40,9 @@ const ATRASO_PREVIA_MS = 400;
 interface Linha extends AtividadeLida {
   chave: number;
   kcal: number | null;
+  metodo: MetodoCalculo | null;
+  /** A IA leu kcal do aparelho: o campo fica visível mesmo se a pessoa apagar o número. */
+  comAparelho: boolean;
   texto: Rascunho;
 }
 
@@ -52,13 +57,20 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
   const reduzir = useReducedMotion() ?? false;
   const proxima = useRef(0);
   const [linhas, setLinhas] = useState<Linha[]>(() =>
-    interpretacao.atividades.map(({ kcal, metodo_calculo: _metodo, ...lida }) => ({ ...lida, chave: proxima.current++, kcal, texto: rascunhoDe(lida) })),
+    interpretacao.atividades.map(({ kcal, metodo_calculo: metodo, ...lida }) => ({
+      ...lida,
+      chave: proxima.current++,
+      kcal,
+      metodo,
+      comAparelho: lida.kcal_aparelho !== null,
+      texto: rascunhoDe(lida),
+    })),
   );
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   // Cada edição recalcula a prévia depois de 400 ms parado; só linhas com duração entram.
-  const lidas = linhas.map(({ chave: _c, kcal: _k, texto, ...lida }) => aplicarRascunho(lida, texto));
+  const lidas = linhas.map(({ chave: _c, kcal: _k, metodo: _m, comAparelho: _a, texto, ...lida }) => aplicarRascunho(lida, texto));
   const primeira = useRef(true);
   useEffect(() => {
     if (primeira.current) {
@@ -67,7 +79,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
     }
     const { indices, atividades } = montarPrevia(lidas);
     if (atividades.length === 0) {
-      setLinhas((atual) => atual.map((l) => (l.kcal === null ? l : { ...l, kcal: null })));
+      setLinhas((atual) => atual.map((l) => (l.kcal === null && l.metodo === null ? l : { ...l, kcal: null, metodo: null })));
       return;
     }
     let cancelado = false;
@@ -80,7 +92,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
             atual.map((l, i) => {
               const pos = indices.indexOf(i);
               const kcal = pos === -1 ? null : (kcals[pos]?.kcal ?? null);
-              return kcal === l.kcal ? l : { ...l, kcal };
+              const metodo = pos === -1 ? null : (kcals[pos]?.metodo_calculo ?? null);
+              return kcal === l.kcal && metodo === l.metodo ? l : { ...l, kcal, metodo };
             }),
           );
         })
@@ -255,19 +268,42 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     sx={campo}
                   />
                 </Box>
+                {l.comAparelho && (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <TextField
+                      size="small"
+                      label="kcal do aparelho"
+                      value={l.texto.kcal_aparelho}
+                      onChange={(e) => editarNumero(l.chave, 'kcal_aparelho', e.target.value)}
+                      slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
+                      sx={{ ...campo, flex: 1 }}
+                    />
+                    <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>ativas</Typography>
+                    <Interruptor
+                      ligado={l.kcal_aparelho_ativas === true}
+                      aoMudar={(v) => editar(l.chave, { kcal_aparelho_ativas: v })}
+                      rotulo="calorias do aparelho são só as ativas"
+                    />
+                  </Box>
+                )}
                 <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: '5px' }}>
                   <Typography sx={{ fontWeight: 700, fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>
                     {l.kcal === null ? '—' : milhar(l.kcal)}
                   </Typography>
                   <Typography sx={{ fontWeight: 500, fontSize: 11, color: 'text.secondary' }}>kcal</Typography>
                 </Box>
+                {l.metodo !== null && (
+                  <Typography sx={{ fontSize: 12, color: 'text.secondary', textAlign: 'right' }}>
+                    calculada {textoDoMetodo(l.metodo)}
+                  </Typography>
+                )}
               </Box>
             );
           })}
         </AnimatePresence>
 
         <ButtonBase
-          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, texto: rascunhoDe(linhaVazia()) }])}
+          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, metodo: null, comAparelho: false, texto: rascunhoDe(linhaVazia()) }])}
           sx={{
             minHeight: 44,
             border: '1.4px dashed',

@@ -46,6 +46,11 @@ export function linhaVazia(): AtividadeLida {
   };
 }
 
+/** kcal do aparelho aceito pelo backend: 0 a 999999.9. */
+export function kcalAparelhoValida(n: number): boolean {
+  return n >= 0 && n <= 999999.9;
+}
+
 /** Duração válida para o backend (inteiro de 1 a 1440 min). */
 export function duracaoValida(minutos: number | null): minutos is number {
   return minutos !== null && Number.isInteger(minutos) && minutos >= 1 && minutos <= 1440;
@@ -53,7 +58,7 @@ export function duracaoValida(minutos: number | null): minutos is number {
 
 /**
  * Linha pronta para a prévia/confirmação, ou null sem duração válida. Campos fora da faixa
- * do backend viram null (a pessoa ainda está digitando); `kcal_aparelho*` segue como a IA leu.
+ * do backend viram null (a pessoa ainda está digitando); `kcal_aparelho` fora de 0–999999.9 também.
  */
 export function paraEntrada(l: AtividadeLida): AtividadeEntrada | null {
   if (!duracaoValida(l.duracao_min)) return null;
@@ -67,7 +72,7 @@ export function paraEntrada(l: AtividadeLida): AtividadeEntrada | null {
     esforco,
     fc_media: fc,
     distancia_km: distancia,
-    kcal_aparelho: l.kcal_aparelho,
+    kcal_aparelho: l.kcal_aparelho !== null && kcalAparelhoValida(l.kcal_aparelho) ? l.kcal_aparelho : null,
     kcal_aparelho_ativas: l.kcal_aparelho_ativas,
   };
 }
@@ -102,14 +107,14 @@ export function lerNumero(texto: string): number | null {
   return texto.trim() === '' || !Number.isFinite(n) ? null : n;
 }
 
-export const CAMPOS_NUMERICOS = ['duracao_min', 'esforco', 'fc_media', 'distancia_km'] as const;
+export const CAMPOS_NUMERICOS = ['duracao_min', 'esforco', 'fc_media', 'distancia_km', 'kcal_aparelho'] as const;
 export type CampoNumerico = (typeof CAMPOS_NUMERICOS)[number];
 /** Texto digitado de cada campo numérico (mantém "5," enquanto a pessoa digita). */
 export type Rascunho = Record<CampoNumerico, string>;
 
 export function rascunhoDe(l: AtividadeLida): Rascunho {
   const t = (n: number | null) => (n === null ? '' : String(n));
-  return { duracao_min: t(l.duracao_min), esforco: t(l.esforco), fc_media: t(l.fc_media), distancia_km: t(l.distancia_km) };
+  return { duracao_min: t(l.duracao_min), esforco: t(l.esforco), fc_media: t(l.fc_media), distancia_km: t(l.distancia_km), kcal_aparelho: t(l.kcal_aparelho) };
 }
 
 /** Converte o rascunho em números só na hora de montar prévia/confirmação. */
@@ -120,5 +125,6 @@ export function aplicarRascunho(l: AtividadeLida, r: Rascunho): AtividadeLida {
     esforco: lerNumero(r.esforco),
     fc_media: lerNumero(r.fc_media),
     distancia_km: lerNumero(r.distancia_km),
+    kcal_aparelho: lerNumero(r.kcal_aparelho),
   };
 }

@@ -11,6 +11,7 @@ import { milhar } from '../lib/format';
 import { useConfirmacao } from '../components/useConfirmacao';
 import Erro from '../components/Erro';
 import BotaoCta from '../components/ui/BotaoCta';
+import Interruptor from '../components/ui/Interruptor';
 import RotuloSecao from '../components/ui/RotuloSecao';
 import { TIPOS_ATIVIDADE, nomeDoTipo, type CampoNumerico } from '../components/saldo/atividadeForm';
 import {
@@ -209,12 +210,28 @@ export default function DetalheAtividadePage() {
                 />
               ))}
             </Box>
+            {atividade.kcal_aparelho !== null && (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <TextField
+                  size="small"
+                  label="kcal do aparelho"
+                  value={form.texto.kcal_aparelho}
+                  onChange={(e) => setForm({ ...form, texto: { ...form.texto, kcal_aparelho: e.target.value } })}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
+                  sx={campo}
+                />
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                  <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>só calorias ativas</Typography>
+                  <Interruptor ligado={form.ativas === true} aoMudar={(v) => setForm({ ...form, ativas: v })} rotulo="calorias do aparelho são só as ativas" />
+                </Box>
+              </Box>
+            )}
           </Box>
 
           {entrada !== null && (entrada.midia_url !== null || entrada.descricao_bruta !== '') && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <RotuloSecao>o que você mandou</RotuloSecao>
-              {entrada.midia_url !== null ? (
+              {entrada.tipo_entrada === 'foto' && entrada.midia_url !== null ? (
                 <Box
                   component="img"
                   src={entrada.midia_url}

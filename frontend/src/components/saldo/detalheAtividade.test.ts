@@ -26,6 +26,22 @@ describe('voltarParaSaldo', () => {
   });
 });
 
+describe('camposAlterados: kcal do aparelho', () => {
+  const comAparelho: Atividade = { ...base, kcal_aparelho: 312, kcal_aparelho_ativas: false };
+  it('só envia o que mudou', () => {
+    const f = formDe(comAparelho);
+    expect(camposAlterados(comAparelho, f).campos).toEqual({});
+    expect(camposAlterados(comAparelho, { ...f, texto: { ...f.texto, kcal_aparelho: '300,5' } }).campos).toEqual({ kcal_aparelho: 300.5 });
+    expect(camposAlterados(comAparelho, { ...f, ativas: true }).campos).toEqual({ kcal_aparelho_ativas: true });
+  });
+  it('vazio limpa (null) e fora da faixa é inválido', () => {
+    const f = formDe(comAparelho);
+    expect(camposAlterados(comAparelho, { ...f, texto: { ...f.texto, kcal_aparelho: '' } }).campos).toEqual({ kcal_aparelho: null });
+    expect(camposAlterados(comAparelho, { ...f, texto: { ...f.texto, kcal_aparelho: '-5' } }).invalido).toBe(true);
+    expect(camposAlterados(comAparelho, { ...f, texto: { ...f.texto, kcal_aparelho: '1000000' } }).invalido).toBe(true);
+  });
+});
+
 describe('camposAlterados', () => {
   it('sem mudança: nada a enviar', () => {
     expect(camposAlterados(base, formDe(base))).toEqual({ campos: {}, invalido: false });

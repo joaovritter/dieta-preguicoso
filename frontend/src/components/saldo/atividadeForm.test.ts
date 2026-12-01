@@ -24,6 +24,15 @@ describe('atividadeForm', () => {
     expect(a?.kcal_aparelho_ativas).toBe(true);
   });
 
+  it('kcal do aparelho digitado vira número; vazio ou fora da faixa vira null', () => {
+    const r = rascunhoDe(corrida);
+    expect(r.kcal_aparelho).toBe('300');
+    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '312,5' }))?.kcal_aparelho).toBe(312.5);
+    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '' }))?.kcal_aparelho).toBeNull();
+    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '-1' }))?.kcal_aparelho).toBeNull();
+    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '1000000' }))?.kcal_aparelho).toBeNull();
+  });
+
   it('descarta valores fora da faixa e completa nome vazio', () => {
     const e = paraEntrada({ ...corrida, nome: ' ', esforco: 11, fc_media: 20, distancia_km: 0 });
     expect(e).toMatchObject({ nome: 'corrida', esforco: null, fc_media: null, distancia_km: null });
