@@ -8,7 +8,7 @@ import { useReducedMotion } from 'motion/react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { useAuth } from '../../auth/useAuth';
 import { api, mensagemDoErro } from '../../lib/api';
-import { lerPeso } from '../../lib/peso';
+import { dominioDoPeso, lerPeso } from '../../lib/peso';
 import type { PontoPeso } from '../../lib/types';
 import { paleta } from '../../theme/tema';
 import SubTela from '../../components/perfil/SubTela';
@@ -105,8 +105,9 @@ export default function PesoPage() {
                 stroke={cores.neutro.borda}
               />
               <YAxis
-                domain={['dataMin - 1', 'dataMax + 1']}
-                tickFormatter={(v: number) => String(Math.round(v))}
+                domain={dominioDoPeso(dados.map((d) => d.peso))}
+                allowDecimals={false}
+                tickFormatter={(v: number) => String(v)}
                 tick={{ fill: cores.text.secondary, fontSize: 11 }}
                 stroke={cores.neutro.borda}
                 width={44}
