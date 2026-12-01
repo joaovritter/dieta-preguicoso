@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../lib/erros.js';
 import { CATALOGO, SLUGS_ATIVIDADE, slugOuGenerico, type SlugAtividade } from '../domain/catalogoAtividades.js';
-import { extrairJson, textoOpcional } from './parse.js';
+import { extrairJson, extrairNumero, textoOpcional } from './parse.js';
 
 export interface AtividadeLida {
   tipo: SlugAtividade;
@@ -19,11 +19,7 @@ const MAX_ATIVIDADES = 20;
 /** Número solto, "30 min" ou "312 kcal"; qualquer outra coisa é null. */
 function numeroOuNull(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string') {
-    const m = /-?\d+(?:[.,]\d+)?/.exec(v.replace(/\s/g, ''));
-    return m ? Number(m[0].replace(',', '.')) : null;
-  }
-  return null;
+  return typeof v === 'string' ? extrairNumero(v) : null;
 }
 
 /**

@@ -9,11 +9,16 @@ import type { Alimento } from '../domain/tipos.js';
  * às vezes null. Nada disso é motivo para derrubar o registro do usuário — extrai
  * o que der e trata o resto como zero.
  */
+/** Primeiro número de um texto ("42 g", "4,2 km", ".5"); vírgula vira ponto. null se não houver. */
+export function extrairNumero(texto: string): number | null {
+  const m = /-?(?:\d+(?:[.,]\d+)?|[.,]\d+)/.exec(texto.replace(/\s/g, ''));
+  return m ? Number(m[0].replace(',', '.')) : null;
+}
+
 const numeroTolerante = z.preprocess((v) => {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   if (typeof v === 'string') {
-    const m = /-?\d+(?:[.,]\d+)?/.exec(v.replace(/\s/g, ''));
-    return m ? Number(m[0].replace(',', '.')) : 0;
+    return extrairNumero(v) ?? 0;
   }
   return 0;
 }, z.number().min(0).max(20000));

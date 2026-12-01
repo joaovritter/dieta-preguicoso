@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extrairMililitros, parsearGrupos } from './parse.js';
+import { extrairMililitros, extrairNumero, parsearGrupos } from './parse.js';
 import { AppError } from '../lib/erros.js';
 
 /** Alimentos de todos os grupos: os testes de leitura dos itens não ligam para o agrupamento. */
@@ -146,5 +146,16 @@ describe('extrairMililitros', () => {
 
   it('rejeita valor absurdo', () => {
     expect(extrairMililitros('50 litros')).toBeNull();
+  });
+});
+
+describe('extrairNumero', () => {
+  it('lê decimal inicial, vírgula, inteiro e ausência de número', () => {
+    expect(extrairNumero('.5 km')).toBe(0.5);
+    expect(extrairNumero(',5')).toBe(0.5);
+    expect(extrairNumero('-.5')).toBe(-0.5);
+    expect(extrairNumero('4,2 km')).toBe(4.2);
+    expect(extrairNumero('42 g')).toBe(42);
+    expect(extrairNumero('abc')).toBeNull();
   });
 });

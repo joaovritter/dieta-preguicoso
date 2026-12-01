@@ -3,6 +3,11 @@ import { atividadeEntradaSchema, parsearAtividades, parsearAtividadesAudio, pars
 import { AppError } from '../lib/erros.js';
 
 describe('parsearAtividades', () => {
+  it('lê distancia com decimal inicial', () => {
+    const [a] = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","distancia_km":".5 km"}]}');
+    expect(a.distancia_km).toBe(0.5);
+  });
+
   it('lê várias atividades', () => {
     const r = parsearAtividades('{"atividades":[{"tipo":"musculacao","nome":"Musculação","duracao_min":60,"esforco":7},{"tipo":"corrida","nome":"Corrida","duracao_min":30,"fc_media":152}]}');
     expect(r).toHaveLength(2);
