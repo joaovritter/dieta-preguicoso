@@ -87,7 +87,6 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       window.clearTimeout(id);
     };
     // Só reage a campos editáveis; `kcal` volta da própria prévia e não pode disparar outra.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(linhas.map(({ kcal: _k, ...resto }) => resto))]);
 
   function editar(chave: number, campos: Partial<AtividadeLida>) {

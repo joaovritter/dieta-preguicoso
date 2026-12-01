@@ -10,6 +10,9 @@ import { duracao } from '../lib/format';
 interface Props {
   aoEnviar: (audio: Blob) => void;
   aoFechar: () => void;
+  /** Textos de dica; o padrão é o da refeição. */
+  dicaGravando?: string;
+  dicaParado?: string;
 }
 
 function suportado(): boolean {
@@ -27,7 +30,12 @@ function mensagemDePermissao(erro: unknown): string {
   return 'não consegui acessar o microfone';
 }
 
-export default function GravadorAudio({ aoEnviar, aoFechar }: Props) {
+export default function GravadorAudio({
+  aoEnviar,
+  aoFechar,
+  dicaGravando = 'gravando... fale o que você comeu',
+  dicaParado = 'toque em gravar e descreva a refeição',
+}: Props) {
   const reduzir = useReducedMotion();
   const [gravando, setGravando] = useState(false);
   const [segundos, setSegundos] = useState(0);
@@ -124,7 +132,7 @@ export default function GravadorAudio({ aoEnviar, aoFechar }: Props) {
           </Typography>
         </Box>
         <Typography sx={{ fontSize: 13, color: 'text.secondary', textAlign: 'center' }}>
-          {gravando ? 'gravando... fale o que você comeu' : 'toque em gravar e descreva a refeição'}
+          {gravando ? dicaGravando : dicaParado}
         </Typography>
       </Box>
 

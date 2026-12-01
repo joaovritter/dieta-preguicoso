@@ -137,6 +137,8 @@ export default function RegistrarAtividade({ data, desabilitado, aoGravar }: Pro
 
       {modal === 'audio' && (
         <GravadorAudio
+          dicaGravando="gravando... fale o que você fez: atividade, tempo, esforço"
+          dicaParado="toque em gravar e descreva a atividade"
           aoFechar={() => setModal(null)}
           aoEnviar={(audio) => {
             setModal(null);
