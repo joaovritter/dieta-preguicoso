@@ -46,33 +46,39 @@ export function linhaVazia(): AtividadeLida {
   };
 }
 
-/** kcal do aparelho aceito pelo backend: 0 a 999999.9. */
-export function kcalAparelhoValida(n: number): boolean {
-  return n >= 0 && n <= 999999.9;
-}
+export const CAMPOS_NUMERICOS = ['duracao_min', 'esforco', 'fc_media', 'distancia_km', 'kcal_aparelho'] as const;
+export type CampoNumerico = (typeof CAMPOS_NUMERICOS)[number];
+
+/** Faixas aceitas pelo backend, numa só definição: confirmação, detalhe e testes leem daqui. */
+export const FAIXAS: Record<CampoNumerico, { valido: (n: number) => boolean; texto: string }> = {
+  duracao_min: { valido: (n) => Number.isInteger(n) && n >= 1 && n <= 1440, texto: 'de 1 a 1440' },
+  esforco: { valido: (n) => Number.isInteger(n) && n >= 0 && n <= 10, texto: 'de 0 a 10' },
+  fc_media: { valido: (n) => Number.isInteger(n) && n >= 40 && n <= 230, texto: 'de 40 a 230' },
+  distancia_km: { valido: (n) => n > 0 && n <= 9999.99, texto: 'acima de 0, até 9999,99' },
+  kcal_aparelho: { valido: (n) => n >= 0 && n <= 999999.9, texto: 'de 0 a 999999,9' },
+};
 
 /** Duração válida para o backend (inteiro de 1 a 1440 min). */
 export function duracaoValida(minutos: number | null): minutos is number {
-  return minutos !== null && Number.isInteger(minutos) && minutos >= 1 && minutos <= 1440;
+  return minutos !== null && FAIXAS.duracao_min.valido(minutos);
 }
 
-/**
- * Linha pronta para a prévia/confirmação, ou null sem duração válida. Campos fora da faixa
- * do backend viram null (a pessoa ainda está digitando); `kcal_aparelho` fora de 0–999999.9 também.
- */
+/** Campos preenchidos (duração incluída) cujo valor está fora da faixa; campo vazio não conta. */
+export function camposForaDaFaixa(l: Pick<AtividadeLida, CampoNumerico>): CampoNumerico[] {
+  return CAMPOS_NUMERICOS.filter((c) => l[c] !== null && !FAIXAS[c].valido(l[c]));
+}
+
+/** Linha pronta para a prévia/confirmação, ou null sem duração válida ou com algum campo fora da faixa. */
 export function paraEntrada(l: AtividadeLida): AtividadeEntrada | null {
-  if (!duracaoValida(l.duracao_min)) return null;
-  const esforco = l.esforco !== null && Number.isInteger(l.esforco) && l.esforco >= 0 && l.esforco <= 10 ? l.esforco : null;
-  const fc = l.fc_media !== null && Number.isInteger(l.fc_media) && l.fc_media >= 40 && l.fc_media <= 230 ? l.fc_media : null;
-  const distancia = l.distancia_km !== null && l.distancia_km > 0 && l.distancia_km <= 9999.99 ? l.distancia_km : null;
+  if (!duracaoValida(l.duracao_min) || camposForaDaFaixa(l).length > 0) return null;
   return {
     tipo: l.tipo,
     nome: l.nome.trim() === '' ? nomeDoTipo(l.tipo) : l.nome.trim(),
     duracao_min: l.duracao_min,
-    esforco,
-    fc_media: fc,
-    distancia_km: distancia,
-    kcal_aparelho: l.kcal_aparelho !== null && kcalAparelhoValida(l.kcal_aparelho) ? l.kcal_aparelho : null,
+    esforco: l.esforco,
+    fc_media: l.fc_media,
+    distancia_km: l.distancia_km,
+    kcal_aparelho: l.kcal_aparelho,
     kcal_aparelho_ativas: l.kcal_aparelho_ativas,
   };
 }
@@ -90,12 +96,12 @@ export function montarPrevia(linhas: AtividadeLida[]): { indices: number[]; ativ
   return { indices, atividades };
 }
 
-/** Confirmar exige ao menos uma atividade e duração em todas. */
+/** Confirmar exige ao menos uma atividade, duração em todas e nenhum campo fora da faixa. */
 export function podeConfirmar(linhas: AtividadeLida[]): boolean {
-  return linhas.length > 0 && linhas.every((l) => duracaoValida(l.duracao_min));
+  return linhas.length > 0 && linhas.every((l) => duracaoValida(l.duracao_min) && camposForaDaFaixa(l).length === 0);
 }
 
-/** Payload final de confirmação; null se alguma linha estiver sem duração. */
+/** Payload final de confirmação; null se alguma linha estiver sem duração ou com campo fora da faixa. */
 export function montarConfirmacao(linhas: AtividadeLida[]): AtividadeEntrada[] | null {
   if (!podeConfirmar(linhas)) return null;
   return linhas.map((l) => paraEntrada(l) as AtividadeEntrada);
@@ -107,8 +113,6 @@ export function lerNumero(texto: string): number | null {
   return texto.trim() === '' || !Number.isFinite(n) ? null : n;
 }
 
-export const CAMPOS_NUMERICOS = ['duracao_min', 'esforco', 'fc_media', 'distancia_km', 'kcal_aparelho'] as const;
-export type CampoNumerico = (typeof CAMPOS_NUMERICOS)[number];
 /** Texto digitado de cada campo numérico (mantém "5," enquanto a pessoa digita). */
 export type Rascunho = Record<CampoNumerico, string>;
 
@@ -127,4 +131,19 @@ export function aplicarRascunho(l: AtividadeLida, r: Rascunho): AtividadeLida {
     distancia_km: lerNumero(r.distancia_km),
     kcal_aparelho: lerNumero(r.kcal_aparelho),
   };
+}
+
+/** Mensagem por campo (`helperText`) para o que está vazio-obrigatório ou fora da faixa; sem chave = ok. */
+export function errosDoRascunho(r: Rascunho): Partial<Record<CampoNumerico, string>> {
+  const erros: Partial<Record<CampoNumerico, string>> = {};
+  if (lerNumero(r.duracao_min) === null) erros.duracao_min = 'informe a duração';
+  const fora = camposForaDaFaixa({
+    duracao_min: lerNumero(r.duracao_min),
+    esforco: lerNumero(r.esforco),
+    fc_media: lerNumero(r.fc_media),
+    distancia_km: lerNumero(r.distancia_km),
+    kcal_aparelho: lerNumero(r.kcal_aparelho),
+  });
+  for (const c of fora) erros[c] = FAIXAS[c].texto;
+  return erros;
 }

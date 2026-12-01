@@ -3,8 +3,8 @@ import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { ia } from '../ai/index.js';
 import { atividadeEntradaSchema, type AtividadeLida } from '../ai/parseAtividade.js';
-import { atividadesCompletas, previaDe } from '../domain/atividadesEntrada.js';
-import { calcularKcal, perfilUsadoDe, type PerfilUsado } from '../domain/gasto.js';
+import { atividadesCompletas, mesclarAtividade, previaDe } from '../domain/atividadesEntrada.js';
+import { calcularKcal, perfilUsadoDe, type DadosAtividade, type PerfilUsado } from '../domain/gasto.js';
 import { gravarSePreguicoso } from '../domain/modoPreguicoso.js';
 import { criadoEmValido } from '../domain/retroativo.js';
 import { TIPOS_ENTRADA, type Perfil, type TipoEntrada } from '../domain/tipos.js';
@@ -272,6 +272,19 @@ const patchSchema = atividadeEntradaSchema
   .partial()
   .refine((o) => Object.values(o).some((v) => v !== undefined), 'nada para atualizar');
 
+// Prévia da edição: mesma mescla do PATCH, sem gravar. POST não colide com GET/PATCH/DELETE de `/:id`.
+rotasAtividades.post('/:id/previa', async (req, res, next) => {
+  try {
+    const id = idSchema.parse(req.params.id);
+    const campos = patchSchema.parse(req.body);
+    const achada = await buscarAtividade(perfilDe(req).id, id);
+    if (!achada) throw new AppError('NAO_ENCONTRADO', 'atividade não encontrada');
+    res.json(calcularKcal(mesclarAtividade(achada.atividade as DadosAtividade, campos), achada.perfil_usado));
+  } catch (e) {
+    next(e);
+  }
+});
+
 rotasAtividades.patch('/:id', async (req, res, next) => {
   try {
     const perfil = perfilDe(req);
@@ -282,16 +295,7 @@ rotasAtividades.patch('/:id', async (req, res, next) => {
     if (!achada) throw new AppError('NAO_ENCONTRADO', 'atividade não encontrada');
 
     // Recalcula com o corpo guardado na atividade, não com o perfil de hoje.
-    const a = achada.atividade;
-    const mesclada = {
-      tipo: (campos.tipo ?? a.tipo) as EntradaAtividadeCliente['tipo'],
-      duracao_min: campos.duracao_min ?? a.duracao_min,
-      esforco: campos.esforco === undefined ? a.esforco : campos.esforco,
-      fc_media: campos.fc_media === undefined ? a.fc_media : campos.fc_media,
-      kcal_aparelho: campos.kcal_aparelho === undefined ? a.kcal_aparelho : campos.kcal_aparelho,
-      kcal_aparelho_ativas:
-        campos.kcal_aparelho_ativas === undefined ? a.kcal_aparelho_ativas : campos.kcal_aparelho_ativas,
-    };
+    const mesclada = mesclarAtividade(achada.atividade as DadosAtividade, campos);
     const atualizada = await atualizarAtividade(perfil.id, id, {
       ...campos,
       ...calcularKcal(mesclada, achada.perfil_usado),

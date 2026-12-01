@@ -13,7 +13,7 @@ import Erro from '../components/Erro';
 import BotaoCta from '../components/ui/BotaoCta';
 import Interruptor from '../components/ui/Interruptor';
 import RotuloSecao from '../components/ui/RotuloSecao';
-import { TIPOS_ATIVIDADE, nomeDoTipo, type CampoNumerico } from '../components/saldo/atividadeForm';
+import { TIPOS_ATIVIDADE, errosDoRascunho, nomeDoTipo, type CampoNumerico } from '../components/saldo/atividadeForm';
 import {
   camposAlterados,
   formDe,
@@ -22,7 +22,9 @@ import {
   voltarParaSaldo,
   type FormAtividade,
 } from '../components/saldo/detalheAtividade';
-import type { Atividade, EntradaAtividade } from '../lib/types';
+import type { Atividade, AtividadeEntrada, EntradaAtividade, MetodoCalculo } from '../lib/types';
+
+const ATRASO_PREVIA_MS = 400;
 
 const campo = {
   '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: 'neutro.cartao' },
@@ -49,6 +51,7 @@ export default function DetalheAtividadePage() {
   const [form, setForm] = useState<FormAtividade | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [previa, setPrevia] = useState<{ kcal: number; metodo_calculo: MetodoCalculo } | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -71,6 +74,32 @@ export default function DetalheAtividadePage() {
   const voltarPara = atividade === null ? '/saldo' : voltarParaSaldo(atividade.realizada_em, timezone);
   const { campos, invalido } = atividade && form ? camposAlterados(atividade, form) : { campos: {}, invalido: true };
   const podeSalvar = !invalido && Object.keys(campos).length > 0 && !ocupado;
+  const erros = form ? errosDoRascunho(form.texto) : {};
+
+  // Mudanças válidas recalculam a kcal no servidor (400 ms parado); falha só mantém o valor salvo.
+  const chaveCampos = JSON.stringify(campos);
+  const querPrevia = atividade !== null && !invalido && Object.keys(campos).length > 0;
+  useEffect(() => {
+    if (!querPrevia) {
+      setPrevia(null);
+      return;
+    }
+    let cancelado = false;
+    const timer = window.setTimeout(() => {
+      api
+        .previaAtividade(id, JSON.parse(chaveCampos) as Partial<AtividadeEntrada>)
+        .then((r) => {
+          if (!cancelado) setPrevia(r);
+        })
+        .catch(() => {
+          if (!cancelado) setPrevia(null);
+        });
+    }, ATRASO_PREVIA_MS);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timer);
+    };
+  }, [id, querPrevia, chaveCampos]);
 
   async function salvar() {
     if (atividade === null || !podeSalvar) return;
@@ -164,11 +193,11 @@ export default function DetalheAtividadePage() {
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px', pb: '14px', borderBottom: '1.6px solid', borderColor: 'text.primary' }}>
             <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
               <Typography sx={{ fontWeight: 800, fontSize: 52, lineHeight: 0.9, letterSpacing: '-.035em', fontVariantNumeric: 'tabular-nums' }}>
-                {milhar(atividade.kcal)}
+                {milhar(previa?.kcal ?? atividade.kcal)}
               </Typography>
               <Typography sx={{ fontWeight: 600, fontSize: 14, color: 'text.secondary', pb: '6px' }}>kcal</Typography>
             </Box>
-            <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>calculada {textoDoMetodo(atividade.metodo_calculo)}</Typography>
+            <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>calculada {textoDoMetodo(previa?.metodo_calculo ?? atividade.metodo_calculo)}</Typography>
           </Box>
 
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -203,6 +232,8 @@ export default function DetalheAtividadePage() {
                   size="small"
                   label={n.rotulo}
                   required={n.obrigatorio}
+                  error={erros[n.campo] !== undefined}
+                  helperText={erros[n.campo]}
                   value={form.texto[n.campo]}
                   onChange={(e) => setForm({ ...form, texto: { ...form.texto, [n.campo]: e.target.value } })}
                   slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: n.modo } }}
@@ -215,6 +246,8 @@ export default function DetalheAtividadePage() {
                 <TextField
                   size="small"
                   label="kcal do aparelho"
+                  error={erros.kcal_aparelho !== undefined}
+                  helperText={erros.kcal_aparelho}
                   value={form.texto.kcal_aparelho}
                   onChange={(e) => setForm({ ...form, texto: { ...form.texto, kcal_aparelho: e.target.value } })}
                   slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}

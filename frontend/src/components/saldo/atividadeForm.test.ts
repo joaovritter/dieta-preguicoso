@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarRascunho, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
+import { aplicarRascunho, camposForaDaFaixa, errosDoRascunho, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
 
 const corrida = { ...linhaVazia(), tipo: 'corrida', nome: 'corrida', duracao_min: 30, kcal_aparelho: 300, kcal_aparelho_ativas: true };
 
@@ -24,18 +24,44 @@ describe('atividadeForm', () => {
     expect(a?.kcal_aparelho_ativas).toBe(true);
   });
 
-  it('kcal do aparelho digitado vira número; vazio ou fora da faixa vira null', () => {
+  it('kcal do aparelho digitado vira número; vazio vira null; fora da faixa invalida a linha', () => {
     const r = rascunhoDe(corrida);
     expect(r.kcal_aparelho).toBe('300');
     expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '312,5' }))?.kcal_aparelho).toBe(312.5);
     expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '' }))?.kcal_aparelho).toBeNull();
-    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '-1' }))?.kcal_aparelho).toBeNull();
-    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '1000000' }))?.kcal_aparelho).toBeNull();
+    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '-1' }))).toBeNull();
+    expect(paraEntrada(aplicarRascunho(corrida, { ...r, kcal_aparelho: '1000000' }))).toBeNull();
   });
 
-  it('descarta valores fora da faixa e completa nome vazio', () => {
-    const e = paraEntrada({ ...corrida, nome: ' ', esforco: 11, fc_media: 20, distancia_km: 0 });
-    expect(e).toMatchObject({ nome: 'corrida', esforco: null, fc_media: null, distancia_km: null });
+  it('completa nome vazio; valores fora da faixa não viram null calado, a linha fica sem entrada', () => {
+    expect(paraEntrada({ ...corrida, nome: ' ' })?.nome).toBe('corrida');
+    for (const parcial of [{ esforco: 11 }, { esforco: 5.5 }, { fc_media: 20 }, { fc_media: 231 }, { distancia_km: 0 }, { distancia_km: 10000 }]) {
+      const l = { ...corrida, ...parcial };
+      expect(paraEntrada(l)).toBeNull();
+      expect(podeConfirmar([l])).toBe(false);
+      expect(montarConfirmacao([l])).toBeNull();
+      expect(montarPrevia([l]).atividades).toHaveLength(0);
+    }
+    expect(paraEntrada({ ...corrida, esforco: 0, fc_media: 40, distancia_km: 0.5 })).not.toBeNull();
+  });
+
+  it('camposForaDaFaixa lista só os preenchidos fora da faixa', () => {
+    expect(camposForaDaFaixa(corrida)).toEqual([]);
+    expect(camposForaDaFaixa({ ...corrida, esforco: 15, fc_media: 30, distancia_km: 0, kcal_aparelho: -1, duracao_min: 2000 })).toEqual([
+      'duracao_min', 'esforco', 'fc_media', 'distancia_km', 'kcal_aparelho',
+    ]);
+    expect(camposForaDaFaixa(linhaVazia())).toEqual([]);
+  });
+
+  it('errosDoRascunho dá a faixa por campo e pede a duração vazia', () => {
+    const r = rascunhoDe(linhaVazia());
+    expect(errosDoRascunho(r)).toEqual({ duracao_min: 'informe a duração' });
+    expect(errosDoRascunho({ ...r, duracao_min: '30', esforco: '15', fc_media: '300' })).toEqual({
+      esforco: 'de 0 a 10',
+      fc_media: 'de 40 a 230',
+    });
+    expect(errosDoRascunho({ ...r, duracao_min: '1441' })).toEqual({ duracao_min: 'de 1 a 1440' });
+    expect(errosDoRascunho({ ...r, duracao_min: '30' })).toEqual({});
   });
 
   it('duração fracionária ou acima de 1440 é inválida', () => {

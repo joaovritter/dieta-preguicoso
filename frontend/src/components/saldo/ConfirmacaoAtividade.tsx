@@ -16,8 +16,7 @@ import Interruptor from '../ui/Interruptor';
 import { textoDoMetodo } from './detalheAtividade';
 import {
   TIPOS_ATIVIDADE,
-  duracaoValida,
-  lerNumero,
+  errosDoRascunho,
   linhaVazia,
   aplicarRascunho,
   montarConfirmacao,
@@ -179,7 +178,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', minHeight: 0 }}>
         <AnimatePresence initial={false}>
           {linhas.map((l) => {
-            const semDuracao = !duracaoValida(lerNumero(l.texto.duracao_min));
+            const erros = errosDoRascunho(l.texto);
+            const comErro = Object.keys(erros).length > 0;
             return (
               <Box
                 key={l.chave}
@@ -195,7 +195,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                   gap: '10px',
                   p: '12px',
                   border: '1.4px solid',
-                  borderColor: semDuracao ? 'error.main' : 'neutro.borda',
+                  borderColor: comErro ? 'error.main' : 'neutro.borda',
                   borderRadius: '14px',
                 }}
               >
@@ -236,8 +236,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     size="small"
                     label="duração (min)"
                     required
-                    error={semDuracao}
-                    helperText={semDuracao ? 'informe a duração' : undefined}
+                    error={erros.duracao_min !== undefined}
+                    helperText={erros.duracao_min}
                     value={l.texto.duracao_min}
                     onChange={(e) => editarNumero(l.chave, 'duracao_min', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
@@ -246,6 +246,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                   <TextField
                     size="small"
                     label="esforço (0–10)"
+                    error={erros.esforco !== undefined}
+                    helperText={erros.esforco}
                     value={l.texto.esforco}
                     onChange={(e) => editarNumero(l.chave, 'esforco', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
@@ -254,6 +256,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                   <TextField
                     size="small"
                     label="FC média (bpm)"
+                    error={erros.fc_media !== undefined}
+                    helperText={erros.fc_media}
                     value={l.texto.fc_media}
                     onChange={(e) => editarNumero(l.chave, 'fc_media', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
@@ -262,6 +266,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                   <TextField
                     size="small"
                     label="distância (km)"
+                    error={erros.distancia_km !== undefined}
+                    helperText={erros.distancia_km}
                     value={l.texto.distancia_km}
                     onChange={(e) => editarNumero(l.chave, 'distancia_km', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
@@ -273,6 +279,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     <TextField
                       size="small"
                       label="kcal do aparelho"
+                      error={erros.kcal_aparelho !== undefined}
+                      helperText={erros.kcal_aparelho}
                       value={l.texto.kcal_aparelho}
                       onChange={(e) => editarNumero(l.chave, 'kcal_aparelho', e.target.value)}
                       slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}

@@ -1,5 +1,5 @@
 import type { Atividade, AtividadeEntrada, MetodoCalculo, TipoEntrada } from '../../lib/types';
-import { kcalAparelhoValida, lerNumero, rascunhoDe, type Rascunho } from './atividadeForm';
+import { FAIXAS, lerNumero, rascunhoDe, type CampoNumerico, type Rascunho } from './atividadeForm';
 
 const METODO: Record<MetodoCalculo, string> = {
   frequencia_cardiaca: 'pela frequência cardíaca média (Keytel 2005)',
@@ -55,21 +55,14 @@ export function camposAlterados(a: Atividade, f: FormAtividade): { campos: Parti
   if (f.tipo !== a.tipo) campos.tipo = f.tipo;
 
   const duracao = lerNumero(f.texto.duracao_min);
-  if (duracao === null || !Number.isInteger(duracao) || duracao < 1 || duracao > 1440) invalido = true;
+  if (duracao === null || !FAIXAS.duracao_min.valido(duracao)) invalido = true;
   else if (duracao !== a.duracao_min) campos.duracao_min = duracao;
 
-  const opcional = (
-    campo: 'esforco' | 'fc_media' | 'distancia_km' | 'kcal_aparelho',
-    valido: (n: number) => boolean,
-  ) => {
+  for (const campo of ['esforco', 'fc_media', 'distancia_km', 'kcal_aparelho'] as const satisfies readonly CampoNumerico[]) {
     const n = lerNumero(f.texto[campo]);
-    if (n !== null && !valido(n)) invalido = true;
+    if (n !== null && !FAIXAS[campo].valido(n)) invalido = true;
     else if (n !== a[campo]) campos[campo] = n;
-  };
-  opcional('esforco', (n) => Number.isInteger(n) && n >= 0 && n <= 10);
-  opcional('fc_media', (n) => Number.isInteger(n) && n >= 40 && n <= 230);
-  opcional('distancia_km', (n) => n > 0 && n <= 9999.99);
-  opcional('kcal_aparelho', kcalAparelhoValida);
+  }
   if (f.ativas !== a.kcal_aparelho_ativas) campos.kcal_aparelho_ativas = f.ativas;
   return { campos, invalido };
 }

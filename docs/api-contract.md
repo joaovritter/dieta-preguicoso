@@ -300,6 +300,11 @@ antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar.
 Body: qualquer subconjunto (≥ 1 campo) de `{ tipo, nome, duracao_min, esforco, fc_media, distancia_km, kcal_aparelho, kcal_aparelho_ativas }`
 → `200 Atividade`, kcal recalculada com o `perfil_usado` guardado.
 
+### `POST /api/atividades/:id/previa`
+Body: o mesmo do `PATCH` (subconjunto, ≥ 1 campo) → `200 { kcal: number, metodo_calculo: MetodoCalculo }`.
+Mescla os campos com a atividade e calcula com o `perfil_usado` guardado, como o `PATCH`, mas sem gravar nada.
+`404 NAO_ENCONTRADO` para atividade inexistente ou de outro usuário.
+
 ### `DELETE /api/atividades/:id` → `204`
 Apagando a última atividade de uma entrada, a entrada (e a mídia dela) também vai. `404 NAO_ENCONTRADO`
 para atividade inexistente ou de outro usuário (vale para GET, PATCH e DELETE).
