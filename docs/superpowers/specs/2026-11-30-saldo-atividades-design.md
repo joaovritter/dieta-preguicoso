@@ -172,8 +172,10 @@ Ordem de preferência, a primeira que se aplicar:
 3. **MET** (Compendium of Physical Activities 2024): `MET` do tipo na intensidade do esforço
    — 0–3 leve, 4–6 moderado, 7–10 vigoroso, sem esforço informado = moderado.
    `kcal = max((MET × 3,5 × peso / 200 − TMB/1440) × duracao, 0)`.
-   Subtrair o repouso real da pessoa (em vez de 1 MET padrão) é a correção recomendada pelo
-   Compendium ("corrected METs"), porque o MET padrão superestima o repouso em 10–35%.
+   `MET × 3,5 × peso/200` é o gasto bruto; subtrair o repouso real da pessoa (em vez de 1 MET
+   padrão) dá o líquido e evita contar o repouso duas vezes. O Compendium não prescreve essa
+   subtração: diz que o MET padrão (3,5 ml/kg/min) não reflete o gasto individual e que o RMR
+   deve ser individualizado ("corrected METs", Kozey 2010). É escolha nossa, coerente com isso.
    Corrida com distância e duração pode usar o MET por velocidade do Compendium.
 
 Arredondar kcal a 1 casa, como o resto do app.
@@ -193,6 +195,18 @@ apps, referências). Checar: coeficientes de Keytel no artigo original
 se a subtração do repouso é a prática aceita; como apps conhecidos tratam kcal ativas vs
 totais. Se a checagem confirmar, usa-se o acima; se apontar algo melhor, troca-se antes de
 implementar e registra-se o motivo aqui.
+
+**Resultado (2026-11-30):** confirmado, com um ajuste de texto. Detalhes e fontes em
+`docs/referencias-gasto.md`, que também traz a tabela de MET fixada.
+- Keytel 2005 (sem VO2max): coeficientes do spec conferidos na tese da autora (UCT 2004) e numa
+  reprodução em patente; o PDF do artigo não foi acessível. Vale para cardio contínuo, esforço
+  submáximo.
+- Subtração do repouso: mantida, mas o Compendium não a prescreve (ver o item 3 do Cálculo,
+  corrigido); o "10–35%" foi removido por não ter fonte.
+- Apple/Garmin/Strava: ativas × total confirmado (Garmin só via transcrição de FAQ); regra "total
+  ou sem rótulo → desconta repouso" mantida.
+- MET: valores do Compendium 2024, com 8 células de escolha nossa marcadas (futebol leve,
+  beach tennis, elíptico leve, exercício genérico).
 
 ### Saldo do dia
 `gasto_total = base_kcal + Σ kcal das atividades do dia` ·
