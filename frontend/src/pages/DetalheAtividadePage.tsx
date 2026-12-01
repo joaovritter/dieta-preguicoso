@@ -140,7 +140,7 @@ function DetalheAtividade({ id }: { id: string }) {
       setTentou(false);
       setNomeTocado(false);
     } catch (falha: unknown) {
-      if (foiCancelada(falha)) return;
+      if (foiCancelada(falha, controlador.current?.signal)) return;
       setErro(mensagemDoErro(falha));
     }
     setOcupado(false);
@@ -159,7 +159,7 @@ function DetalheAtividade({ id }: { id: string }) {
       await api.apagarAtividade(atividade.id, controlador.current?.signal);
       navigate(voltarPara, { replace: true });
     } catch (falha: unknown) {
-      if (foiCancelada(falha)) return;
+      if (foiCancelada(falha, controlador.current?.signal)) return;
       setErro(mensagemDoErro(falha));
       setOcupado(false);
     }

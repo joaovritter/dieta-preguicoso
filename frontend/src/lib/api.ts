@@ -49,8 +49,14 @@ export class ErroApi extends Error {
   }
 }
 
-/** True quando a requisição foi cancelada por AbortController (não é erro a mostrar). */
-export function foiCancelada(erro: unknown): boolean {
+/**
+ * True quando a falha veio de um cancelamento por AbortController (não é erro a mostrar).
+ * Cancelar só descarta a resposta no cliente: a operação pode ter terminado no servidor.
+ * `requisitar` já relança o erro original do fetch quando o signal foi abortado; aqui
+ * reconhecemos o AbortError padrão e o `abort(reason)` com razão própria via `signal`.
+ */
+export function foiCancelada(erro: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted === true) return true;
   return erro instanceof DOMException && erro.name === 'AbortError';
 }
 
@@ -123,7 +129,10 @@ async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
   try {
     resposta = await fetch(`${BASE}${caminho}`, { method: opcoes.method ?? 'GET', headers, body, signal: opcoes.signal });
   } catch (falha) {
-    if (foiCancelada(falha)) throw falha; // cancelamento é decisão do chamador, não queda de rede
+    // Cancelamento é decisão do chamador, não queda de rede. Vale o signal (robusto a
+    // `abort(reason)`, cujo erro não é um AbortError). A resposta é descartada, mas o
+    // servidor pode já ter processado o pedido.
+    if (foiCancelada(falha, opcoes.signal)) throw falha;
     throw new ErroApi('REDE_INDISPONIVEL', 'não consegui falar com o servidor', 0);
   }
 

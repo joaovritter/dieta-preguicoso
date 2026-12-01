@@ -3,7 +3,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 import { numero, somarAlimentos } from '../../lib/format';
 import type { Refeicao } from '../../lib/types';
-import { LIMITE_ALIMENTOS, rotuloDaRefeicao, type BlocoEdicao } from './grupos';
+import { rotuloDaRefeicao, type BlocoEdicao } from './grupos';
 
 interface Props {
   bloco: BlocoEdicao;
@@ -16,7 +16,7 @@ interface Props {
   aoTrocarRefeicao: (refeicaoId: string) => void;
   aoEditar: (indice: number) => void;
   aoAdicionar: () => void;
-  /** False quando o total de alimentos na tela já chegou ao limite. */
+  /** False quando o total de alimentos na tela já chegou ao limite (o aviso fica na tela, uma vez só). */
   podeAdicionar: boolean;
 }
 
@@ -83,11 +83,6 @@ export default function BlocoRefeicao({ bloco, refeicoes, mostrarTotal, indice, 
         >
           + adicionar alimento
         </ButtonBase>
-        {!podeAdicionar && (
-          <Typography sx={{ mt: '6px', fontSize: 11.5, color: 'text.secondary', textAlign: 'center' }}>
-            limite de {LIMITE_ALIMENTOS} alimentos
-          </Typography>
-        )}
         {mostrarTotal && (
           <Typography sx={{ mt: '8px', fontWeight: 600, fontSize: 12.5, color: 'text.secondary', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
             {numero(somarAlimentos(bloco.alimentos).calorias)} kcal
