@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { consultar, consultarUm, pool } from '../db/index.js';
 import { AppError } from '../lib/erros.js';
 import type { Perfil } from '../domain/tipos.js';
-import { comMidiaTravada } from './midias.js';
+import { apagarMidiaSeOrfa, comMidiaTravada } from './midias.js';
 import { semearRefeicoes } from './refeicoes.js';
 
 export interface LinhaUsuario {
@@ -236,15 +236,25 @@ export async function atualizarFotoPerfil(
   const atual = await consultarUm<{ foto_url: string | null }>('SELECT foto_url FROM users WHERE id = $1', [id]);
   const antiga = atual?.foto_url ?? null;
   const { valor } = await comMidiaTravada(antiga !== null && antiga !== fotoUrl ? antiga : null, async (c) => {
+    // Lê o valor REAL anterior sob FOR UPDATE: duas trocas simultâneas se serializam aqui, e
+    // `antiga` (lida antes da trava) pode já estar velha.
+    const anterior = await c.query<{ foto_url: string | null }>(
+      'SELECT foto_url FROM users WHERE id = $1 FOR UPDATE',
+      [id],
+    );
     const r = await c.query<LinhaUsuario>(
       `UPDATE users SET foto_url = $2 WHERE id = $1 RETURNING ${COLUNAS}`,
       [id, fotoUrl],
     );
     const linha = r.rows[0];
     if (!linha) throw new Error('usuário não encontrado');
-    return linha;
+    return { linha, anterior: anterior.rows[0]?.foto_url ?? null };
   });
-  return valor;
+  // A foto sobrescrita não é a que foi travada (troca concorrente): sem isto ela ficaria órfã.
+  if (valor.anterior !== null && valor.anterior !== fotoUrl && valor.anterior !== antiga) {
+    await apagarMidiaSeOrfa(valor.anterior).catch((e: unknown) => console.error('[midia]', valor.anterior, e));
+  }
+  return valor.linha;
 }
 
 export async function atualizarSenha(id: string, passwordHash: string): Promise<void> {

@@ -273,16 +273,26 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
       }
 
       const itens = montarItens();
-      const ids = await inserirRegistros(
-        c,
-        {
-          userId: perfil.id,
-          tipo_entrada: dados.tipo_entrada,
-          descricao_bruta: dados.descricao_bruta,
-          midia_url: dados.midia_url ?? null,
-        },
-        itens,
-      );
+      let ids: string[];
+      try {
+        ids = await inserirRegistros(
+          c,
+          {
+            userId: perfil.id,
+            tipo_entrada: dados.tipo_entrada,
+            descricao_bruta: dados.descricao_bruta,
+            midia_url: dados.midia_url ?? null,
+          },
+          itens,
+        );
+      } catch (e) {
+        // Refeição apagada entre `listarRefeicoes` e o INSERT: mesmo 404 da validação de dono.
+        const pgErro = e as { code?: string; constraint?: string };
+        if (pgErro.code === '23503' && pgErro.constraint === 'registros_refeicao_fk') {
+          throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
+        }
+        throw e;
+      }
       return { status: 201, ids };
     });
 

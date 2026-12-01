@@ -34,7 +34,7 @@ export async function midiaJaReferenciada(url: string, c?: PoolClient): Promise<
 /**
  * Apaga o arquivo se nenhuma linha o referencia. EXIGE que `c` já tenha a trava da URL
  * (use `comMidiaTravada`). ENOENT não é erro (o arquivo já não existe); qualquer outro erro
- * sobe. Devolve true se apagou.
+ * sobe. Devolve true só se este unlink removeu o arquivo (ENOENT conta como false).
  */
 export async function apagarMidiaSeOrfaTravada(c: PoolClient, url: string): Promise<boolean> {
   const caminho = caminhoDaMidia(url);
@@ -42,10 +42,11 @@ export async function apagarMidiaSeOrfaTravada(c: PoolClient, url: string): Prom
   if (await midiaJaReferenciada(url, c)) return false;
   try {
     await unlink(caminho);
+    return true;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw e;
   }
-  return true;
 }
 
 /**
@@ -62,6 +63,9 @@ export async function apagarMidiaSeOrfaTravada(c: PoolClient, url: string): Prom
  * se o unlink falha depois do COMMIT o arquivo vira órfão e a varredura de 30 dias o recolhe
  * (ENOENT não é erro). Se o unlock falhar, a conexão é descartada em vez de voltar ao pool
  * segurando a trava. Cada chamada toma uma única trava, então não há ordem a respeitar.
+ * ATENÇÃO: a trava de sessão pressupõe conexão dedicada ao cliente. Atrás de um PgBouncer em
+ * modo transaction ela deixa de valer (a sessão muda entre statements); nesse caso é preciso
+ * migrar para `pg_advisory_xact_lock` com o unlink num esquema diferente.
  * `fn` deve usar só `c` (nunca o pool). Com `url` null não há trava nem arquivo: é só a transação.
  * Devolve o valor de `fn` e se o arquivo foi apagado.
  */
