@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { atividadeEntradaSchema, parsearAtividades, parsearAtividadesAudio, parsearAtividadesVisao } from './parseAtividade.js';
+import { AppError } from '../lib/erros.js';
+
+describe('parsearAtividades', () => {
+  it('lê várias atividades', () => {
+    const r = parsearAtividades('{"atividades":[{"tipo":"musculacao","nome":"Musculação","duracao_min":60,"esforco":7},{"tipo":"corrida","nome":"Corrida","duracao_min":30,"fc_media":152}]}');
+    expect(r).toHaveLength(2);
+    expect(r[1]).toMatchObject({ tipo: 'corrida', duracao_min: 30, fc_media: 152, esforco: null, kcal_aparelho: null });
+  });
+  it('fora de faixa vira null, não erro', () => {
+    const [a] = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","duracao_min":0,"esforco":15,"fc_media":400,"distancia_km":-1}]}');
+    expect(a).toMatchObject({ duracao_min: null, esforco: null, fc_media: null, distancia_km: null });
+  });
+  it('número como string com unidade', () => {
+    const [a] = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","duracao_min":"30 min","kcal_aparelho":"312 kcal"}]}');
+    expect(a).toMatchObject({ duracao_min: 30, kcal_aparelho: 312 });
+  });
+  it('slug desconhecido vira exercicio_generico', () => {
+    expect(parsearAtividades('{"atividades":[{"tipo":"quidditch","nome":"Quidditch","duracao_min":40}]}')[0].tipo).toBe('exercicio_generico');
+  });
+  it('lista vazia é válida', () => { expect(parsearAtividades('{"atividades":[]}')).toEqual([]); });
+  it('lixo vira IA_RESPOSTA_INVALIDA', () => {
+    expect(() => parsearAtividades('não sei')).toThrow(AppError);
+  });
+  it('nome vazio cai no nome do catálogo e limita em 120', () => {
+    const [a, b] = parsearAtividades(JSON.stringify({ atividades: [
+      { tipo: 'corrida', nome: '  ', duracao_min: 30 },
+      { tipo: 'corrida', nome: 'x'.repeat(200), duracao_min: 30 },
+    ] }));
+    expect(a.nome).toBe('corrida');
+    expect(b.nome).toHaveLength(120);
+  });
+  it('kcal_aparelho_ativas só aceita booleano', () => {
+    const r = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","kcal_aparelho_ativas":true},{"tipo":"corrida","nome":"x","kcal_aparelho_ativas":"sim"}]}');
+    expect(r[0].kcal_aparelho_ativas).toBe(true);
+    expect(r[1].kcal_aparelho_ativas).toBeNull();
+  });
+  it('limita a 20 atividades', () => {
+    const itens = Array.from({ length: 25 }, () => ({ tipo: 'corrida', nome: 'x', duracao_min: 10 }));
+    expect(parsearAtividades(JSON.stringify({ atividades: itens }))).toHaveLength(20);
+  });
+});
+
+describe('parsearAtividadesVisao / Audio', () => {
+  it('visão sem descrição monta a partir dos nomes', () => {
+    expect(parsearAtividadesVisao('{"atividades":[{"tipo":"corrida","nome":"Corrida","duracao_min":30}]}').descricao).toBe('Corrida');
+  });
+  it('visão usa a descrição da IA quando vem', () => {
+    expect(parsearAtividadesVisao('{"atividades":[],"descricao":"print da esteira"}').descricao).toBe('print da esteira');
+  });
+  it('áudio devolve a transcrição', () => {
+    const r = parsearAtividadesAudio('{"atividades":[],"transcricao":"corri meia hora"}');
+    expect(r.transcricao).toBe('corri meia hora');
+  });
+});
+
+describe('atividadeEntradaSchema', () => {
+  it('aceita entrada válida', () => {
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'Corrida', duracao_min: 30, fc_media: 150 }).success).toBe(true);
+  });
+  it('rejeita slug desconhecido, duração ausente e fora de faixa', () => {
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'quidditch', nome: 'x', duracao_min: 30 }).success).toBe(false);
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x' }).success).toBe(false);
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x', duracao_min: 30, esforco: 11 }).success).toBe(false);
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x', duracao_min: 30, distancia_km: 0 }).success).toBe(false);
+  });
+});
