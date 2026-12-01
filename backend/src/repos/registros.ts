@@ -1,4 +1,4 @@
-import { consultar, consultarUm } from '../db/index.js';
+import { consultar, consultarUm, transacao } from '../db/index.js';
 import { recalcularCaloriasDosAlimentos, somarTotais } from '../domain/nutricao.js';
 import { paraPerfilPublico } from '../domain/social.js';
 import { SQL_TOTAL_AMIGOS, SQL_TOTAL_POSTS } from './social.js';
@@ -58,40 +58,55 @@ async function porId(id: string): Promise<Registro> {
   return paraRegistro(linha);
 }
 
-export interface NovoRegistro {
+export interface BaseRegistros {
   userId: string;
   tipo_entrada: TipoEntrada;
-  refeicao_id: string;
   descricao_bruta: string;
   midia_url: string | null;
+}
+
+export interface ItemRegistro {
+  refeicao_id: string;
   alimentos: Alimento[];
   criado_em: Date;
 }
 
-export async function criarRegistro(n: NovoRegistro): Promise<Registro> {
-  const t = somarTotais(n.alimentos);
-  const linha = await consultarUm<{ id: string }>(
-    `INSERT INTO registros_alimentares
-       (user_id, tipo_entrada, refeicao_id, descricao_bruta, midia_url, alimentos_detectados,
-        calorias_total, carboidrato_total_g, proteina_total_g, gordura_total_g, criado_em)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
-     RETURNING id`,
-    [
-      n.userId,
-      n.tipo_entrada,
-      n.refeicao_id,
-      n.descricao_bruta,
-      n.midia_url,
-      JSON.stringify(n.alimentos),
-      t.calorias,
-      t.carboidrato_g,
-      t.proteina_g,
-      t.gordura_g,
-      n.criado_em,
-    ],
-  );
-  if (!linha) throw new Error('INSERT em registros_alimentares não devolveu linha');
-  return porId(linha.id);
+/**
+ * Um registro por item, todos numa transação: ou entram todos ou nenhum.
+ * Devolve na ordem dos itens; a leitura vem depois do COMMIT.
+ */
+export async function criarRegistros(base: BaseRegistros, itens: ItemRegistro[]): Promise<Registro[]> {
+  const ids = await transacao(async (c) => {
+    const novos: string[] = [];
+    for (const item of itens) {
+      const t = somarTotais(item.alimentos);
+      const r = await c.query<{ id: string }>(
+        `INSERT INTO registros_alimentares
+           (user_id, tipo_entrada, refeicao_id, descricao_bruta, midia_url, alimentos_detectados,
+            calorias_total, carboidrato_total_g, proteina_total_g, gordura_total_g, criado_em)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
+         RETURNING id`,
+        [
+          base.userId,
+          base.tipo_entrada,
+          item.refeicao_id,
+          base.descricao_bruta,
+          base.midia_url,
+          JSON.stringify(item.alimentos),
+          t.calorias,
+          t.carboidrato_g,
+          t.proteina_g,
+          t.gordura_g,
+          item.criado_em,
+        ],
+      );
+      const id = r.rows[0]?.id;
+      if (!id) throw new Error('INSERT em registros_alimentares não devolveu linha');
+      novos.push(id);
+    }
+    return novos;
+  });
+  return Promise.all(ids.map(porId));
 }
 
 export async function listarNoIntervalo(
@@ -125,7 +140,7 @@ export async function atualizarRegistro(
   if (!atual) return null;
 
   // `calorias` de cada alimento é sempre recalculado a partir dos macros ao editar —
-  // a IA continua livre para estimar na primeira vez (criarRegistro não passa por aqui).
+  // a IA continua livre para estimar na primeira vez (criarRegistros não passa por aqui).
   const alimentos = campos.alimentos
     ? recalcularCaloriasDosAlimentos(campos.alimentos)
     : atual.alimentos_detectados;
@@ -151,13 +166,13 @@ export async function apagarRegistro(userId: string, id: string): Promise<boolea
   return linhas.length > 0;
 }
 
-/** Registro do usuário que usa essa mídia (retry idempotente do confirmar). */
-export async function buscarRegistroPorMidia(userId: string, midiaUrl: string): Promise<Registro | null> {
-  const linha = await consultarUm<LinhaRegistro>(
-    `SELECT ${COLUNAS} ${DE} WHERE r.user_id = $1 AND r.midia_url = $2 ORDER BY r.criado_em LIMIT 1`,
+/** Registros do usuário que usam essa mídia (retry idempotente do confirmar). */
+export async function buscarRegistrosPorMidia(userId: string, midiaUrl: string): Promise<Registro[]> {
+  const linhas = await consultar<LinhaRegistro>(
+    `SELECT ${COLUNAS} ${DE} WHERE r.user_id = $1 AND r.midia_url = $2 ORDER BY r.criado_em, r.id`,
     [userId, midiaUrl],
   );
-  return linha ? paraRegistro(linha) : null;
+  return linhas.map(paraRegistro);
 }
 
 /**

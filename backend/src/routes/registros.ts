@@ -6,13 +6,14 @@ import { alimentoEntradaSchema } from '../ai/parse.js';
 import { gravarSePreguicoso } from '../domain/modoPreguicoso.js';
 import { somarTotais } from '../domain/nutricao.js';
 import { detectarRefeicao } from '../domain/refeicao.js';
+import { horarioDaRefeicao, montarGrupos, type GrupoLido } from '../domain/gruposRefeicao.js';
 import { criadoEmValido } from '../domain/retroativo.js';
 import { intervaloDoDia, dataLocal } from '../domain/tempo.js';
 import {
   TIPOS_ENTRADA,
-  type Alimento,
   type Interpretacao,
   type Perfil,
+  type Refeicao,
 } from '../domain/tipos.js';
 import { AppError } from '../lib/erros.js';
 import { uploadAudio, uploadImagem, urlDaMidia, caminhoDaMidia, midiaExiste } from '../lib/uploads.js';
@@ -22,8 +23,8 @@ import {
   apagarRegistro,
   atualizarRegistro,
   buscarRegistro,
-  buscarRegistroPorMidia,
-  criarRegistro,
+  buscarRegistrosPorMidia,
+  criarRegistros,
   listarNoIntervalo,
 } from '../repos/registros.js';
 import { midiaJaReferenciada } from '../repos/midias.js';
@@ -56,37 +57,52 @@ async function montarInterpretacao(
     tipo_entrada: Interpretacao['tipo_entrada'];
     descricao_bruta: string;
     midia_url: string | null;
-    alimentos: Alimento[];
+    grupos: GrupoLido[];
   },
-  criadoEm: Date,
+  base: Date,
+  refeicoes: Refeicao[],
 ): Promise<Interpretacao> {
-  const refeicao = detectarRefeicao(criadoEm, perfil.timezone, await listarRefeicoes(perfil.id));
+  const montados = montarGrupos(dados.grupos, refeicoes, base, perfil.timezone);
+
+  // Nada reconhecido: devolve um grupo vazio na refeição do horário, para a pessoa preencher à mão.
+  const exibidos = montados.length > 0
+    ? montados
+    : [{ refeicao: detectarRefeicao(base, perfil.timezone, refeicoes), alimentos: [] }];
 
   const interpretacao: Interpretacao = {
     tipo_entrada: dados.tipo_entrada,
     descricao_bruta: dados.descricao_bruta,
     midia_url: dados.midia_url,
-    refeicao_sugerida: refeicao,
-    alimentos: dados.alimentos,
-    totais: somarTotais(dados.alimentos),
+    grupos: exibidos.map((g) => ({
+      refeicao_sugerida: g.refeicao,
+      alimentos: g.alimentos,
+      totais: somarTotais(g.alimentos),
+    })),
   };
 
   // Sem alimento detectado não há o que gravar — o usuário precisa ver e corrigir.
-  const registro = await gravarSePreguicoso(perfil, dados.alimentos.length > 0, () =>
-    criarRegistro({
-      userId: perfil.id,
-      tipo_entrada: dados.tipo_entrada,
-      refeicao_id: refeicao.id,
-      descricao_bruta: dados.descricao_bruta,
-      midia_url: dados.midia_url,
-      alimentos: dados.alimentos,
-      criado_em: criadoEm,
-    }),
+  const agora = new Date();
+  const registros = await gravarSePreguicoso(perfil, montados.length > 0, () =>
+    criarRegistros(
+      {
+        userId: perfil.id,
+        tipo_entrada: dados.tipo_entrada,
+        descricao_bruta: dados.descricao_bruta,
+        midia_url: dados.midia_url,
+      },
+      montados.map((g) => ({
+        refeicao_id: g.refeicao.id,
+        alimentos: g.alimentos,
+        criado_em: horarioDaRefeicao(g.refeicao, base, agora, perfil.timezone, refeicoes),
+      })),
+    ),
   );
-  if (registro) interpretacao.registro = registro;
+  if (registros) interpretacao.registros = registros;
 
   return interpretacao;
 }
+
+const nomesDe = (refeicoes: Refeicao[]): string[] => refeicoes.map((r) => r.nome);
 
 const criadoEmSchema = z.object({ criado_em: z.iso.datetime().optional() });
 
@@ -113,12 +129,14 @@ rotasRegistros.post('/texto', limiteIA, async (req, res, next) => {
     const perfil = perfilDe(req);
     const { texto } = textoSchema.parse(req.body);
     const criadoEm = lerCriadoEm(req.body);
-    const alimentos = await ia.interpretarTexto(texto);
+    const refeicoes = await listarRefeicoes(perfil.id);
+    const grupos = await ia.interpretarTexto(texto, nomesDe(refeicoes));
     res.json(
       await montarInterpretacao(
         perfil,
-        { tipo_entrada: 'texto', descricao_bruta: texto, midia_url: null, alimentos },
+        { tipo_entrada: 'texto', descricao_bruta: texto, midia_url: null, grupos },
         criadoEm,
+        refeicoes,
       ),
     );
   } catch (e) {
@@ -135,7 +153,8 @@ rotasRegistros.post('/foto', limiteIA, comUpload(uploadImagem), async (req, res,
     const criadoEm = lerCriadoEm(req.body);
 
     const base64 = (await readFile(arquivo.path)).toString('base64');
-    const { alimentos, descricao } = await ia.interpretarImagem(base64, arquivo.mimetype);
+    const refeicoes = await listarRefeicoes(perfil.id);
+    const { grupos, descricao } = await ia.interpretarImagem(base64, arquivo.mimetype, nomesDe(refeicoes));
 
     res.json(
       await montarInterpretacao(
@@ -144,9 +163,10 @@ rotasRegistros.post('/foto', limiteIA, comUpload(uploadImagem), async (req, res,
           tipo_entrada: 'foto',
           descricao_bruta: descricao,
           midia_url: urlDaMidia(arquivo.filename),
-          alimentos,
+          grupos,
         },
         criadoEm,
+        refeicoes,
       ),
     );
   } catch (e) {
@@ -163,7 +183,8 @@ rotasRegistros.post('/audio', limiteIA, comUpload(uploadAudio), async (req, res,
     if (!arquivo) throw new AppError('ARQUIVO_INVALIDO', 'o áudio não chegou no envio. tente de novo');
     const criadoEm = lerCriadoEm(req.body);
 
-    const { transcricao, alimentos } = await ia.interpretarAudio(arquivo.path, arquivo.mimetype);
+    const refeicoes = await listarRefeicoes(perfil.id);
+    const { transcricao, grupos } = await ia.interpretarAudio(arquivo.path, arquivo.mimetype, nomesDe(refeicoes));
     if (transcricao.trim() === '') {
       throw new AppError('IA_RESPOSTA_INVALIDA', 'não consegui entender o áudio. grave de novo, mais perto da boca');
     }
@@ -175,9 +196,10 @@ rotasRegistros.post('/audio', limiteIA, comUpload(uploadAudio), async (req, res,
           tipo_entrada: 'audio',
           descricao_bruta: transcricao,
           midia_url: urlDaMidia(arquivo.filename),
-          alimentos,
+          grupos,
         },
         criadoEm,
+        refeicoes,
       ),
     );
   } catch (e) {
@@ -195,8 +217,17 @@ const confirmarSchema = z.object({
     .max(500)
     .refine((u) => caminhoDaMidia(u) !== null, 'midia_url inválida')
     .nullish(),
-  refeicao_id: z.uuid().optional(),
-  alimentos: z.array(alimentoEntradaSchema).min(1, 'informe pelo menos um alimento').max(40),
+  grupos: z
+    .array(
+      z.object({
+        refeicao_id: z.uuid(),
+        alimentos: z.array(alimentoEntradaSchema).min(1, 'informe pelo menos um alimento').max(40),
+      }),
+    )
+    .min(1)
+    .max(10)
+    .refine((gs) => new Set(gs.map((g) => g.refeicao_id)).size === gs.length, 'cada refeição só pode aparecer uma vez')
+    .refine((gs) => gs.reduce((n, g) => n + g.alimentos.length, 0) <= 40, 'no máximo 40 alimentos no total'),
   criado_em: z.iso.datetime().optional(),
 });
 
@@ -204,15 +235,16 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
   try {
     const perfil = perfilDe(req);
     const dados = confirmarSchema.parse(req.body);
-    const criadoEm = dados.criado_em ? new Date(dados.criado_em) : new Date();
+    const agora = new Date();
+    const base = lerCriadoEm(req.body);
 
     // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
     // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
-    // Retry de um confirmar cuja resposta se perdeu: a mídia já é de um registro dele, devolve esse.
+    // Retry de um confirmar cuja resposta se perdeu: a mídia já é de registros dele, devolve esses.
     if (dados.midia_url) {
-      const existente = await buscarRegistroPorMidia(perfil.id, dados.midia_url);
-      if (existente) {
-        res.status(200).json(existente);
+      const existentes = await buscarRegistrosPorMidia(perfil.id, dados.midia_url);
+      if (existentes.length > 0) {
+        res.status(200).json({ registros: existentes });
         return;
       }
       if ((await midiaJaReferenciada(dados.midia_url)) || !(await midiaExiste(dados.midia_url))) {
@@ -220,27 +252,28 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
       }
     }
 
-    let refeicaoId = dados.refeicao_id;
-    if (refeicaoId !== undefined) {
-      if (!(await buscarRefeicao(perfil.id, refeicaoId))) {
-        throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
-      }
-    } else {
-      refeicaoId = detectarRefeicao(criadoEm, perfil.timezone, await listarRefeicoes(perfil.id))
-        .id;
-    }
-
-    const registro = await criarRegistro({
-      userId: perfil.id,
-      tipo_entrada: dados.tipo_entrada,
-      refeicao_id: refeicaoId,
-      descricao_bruta: dados.descricao_bruta,
-      midia_url: dados.midia_url ?? null,
-      alimentos: dados.alimentos,
-      criado_em: criadoEm,
+    const refeicoes = await listarRefeicoes(perfil.id);
+    const itens = dados.grupos.map((g) => {
+      const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
+      if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
+      return {
+        refeicao_id: refeicao.id,
+        alimentos: g.alimentos,
+        criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
+      };
     });
 
-    res.status(201).json(registro);
+    const registros = await criarRegistros(
+      {
+        userId: perfil.id,
+        tipo_entrada: dados.tipo_entrada,
+        descricao_bruta: dados.descricao_bruta,
+        midia_url: dados.midia_url ?? null,
+      },
+      itens,
+    );
+
+    res.status(201).json({ registros });
   } catch (e) {
     next(e);
   }

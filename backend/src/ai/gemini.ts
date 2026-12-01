@@ -1,16 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { env } from '../env.js';
 import { AppError } from '../lib/erros.js';
-import type { Alimento } from '../domain/tipos.js';
+import type { GrupoLido } from '../domain/gruposRefeicao.js';
 import { logFalha, logSucesso, type Contexto, type Entrada } from './log.js';
-import { parsearAlimentos } from './parse.js';
+import { contarAlimentos, parsearGrupos } from './parse.js';
 import { parsearAtividades, parsearAtividadesAudio, parsearAtividadesVisao, type AtividadeLida } from './parseAtividade.js';
 import {
   INSTRUCAO_ATIVIDADE,
   PEDE_DESCRICAO_ATIVIDADE,
   PEDE_TRANSCRICAO_ATIVIDADE,
 } from './promptAtividade.js';
-import { INSTRUCAO, PEDE_DESCRICAO, PEDE_TRANSCRICAO } from './prompt.js';
+import { INSTRUCAO, PEDE_DESCRICAO, PEDE_TRANSCRICAO, pedeRefeicoes } from './prompt.js';
 import { normalizarMime, parsearAudio, parsearVisao, textoDaResposta } from './respostaGemini.js';
 import {
   classificarExcecao,
@@ -156,41 +156,41 @@ async function arquivoEmBase64(caminho: string, rotulo: string): Promise<string>
   return dados.toString('base64');
 }
 
-function interpretarTexto(texto: string): Promise<Alimento[]> {
+function interpretarTexto(texto: string, refeicoes: string[]): Promise<GrupoLido[]> {
   return interpretar(
     'texto',
-    INSTRUCAO,
+    INSTRUCAO + pedeRefeicoes(refeicoes),
     [{ text: `<entrada_usuario>${texto}</entrada_usuario>` }],
-    parsearAlimentos,
-    (alimentos) => alimentos.length,
+    parsearGrupos,
+    contarAlimentos,
   );
 }
 
-function interpretarImagem(base64: string, mimetype: string): Promise<ResultadoVisao> {
+function interpretarImagem(base64: string, mimetype: string, refeicoes: string[]): Promise<ResultadoVisao> {
   return interpretar(
     'foto',
-    INSTRUCAO + PEDE_DESCRICAO,
+    INSTRUCAO + pedeRefeicoes(refeicoes) + PEDE_DESCRICAO,
     [
       { text: 'Identifique os alimentos desta refeição e estime as porções.' },
       { inlineData: { mimeType: normalizarMime(mimetype), data: base64 } },
     ],
     parsearVisao,
-    (visao) => visao.alimentos.length,
+    (visao) => contarAlimentos(visao.grupos),
   );
 }
 
 /** Uma chamada só: o Gemini ouve o áudio e devolve transcrição e alimentos juntos. */
-async function interpretarAudio(caminho: string, mimetype: string): Promise<ResultadoAudio> {
+async function interpretarAudio(caminho: string, mimetype: string, refeicoes: string[]): Promise<ResultadoAudio> {
   const base64 = await arquivoEmBase64(caminho, 'áudio');
   return interpretar(
     'audio',
-    INSTRUCAO + PEDE_TRANSCRICAO,
+    INSTRUCAO + pedeRefeicoes(refeicoes) + PEDE_TRANSCRICAO,
     [
       { text: 'Transcreva o áudio e identifique os alimentos que a pessoa disse ter comido.' },
       { inlineData: { mimeType: normalizarMime(mimetype), data: base64 } },
     ],
     parsearAudio,
-    (r) => r.alimentos.length,
+    (r) => contarAlimentos(r.grupos),
   );
 }
 

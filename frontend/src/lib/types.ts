@@ -66,16 +66,21 @@ export interface Totais {
   gordura_g: number;
 }
 
-/** Resultado de uma interpretação da IA, ainda não gravada. */
+/** Alimentos que a IA ligou a uma refeição. */
+export interface GrupoInterpretado {
+  refeicao_sugerida: Refeicao;
+  alimentos: Alimento[];
+  totais: Totais;
+}
+
+/** Resultado de uma interpretação da IA, ainda não gravada. Sempre há pelo menos 1 grupo. */
 export interface Interpretacao {
   tipo_entrada: TipoEntrada;
   descricao_bruta: string;
   midia_url: string | null;
-  refeicao_sugerida: Refeicao;
-  alimentos: Alimento[];
-  totais: Totais;
-  /** Presente só quando o perfil tem modo_preguicoso=true: o registro já foi gravado. */
-  registro?: Registro;
+  grupos: GrupoInterpretado[];
+  /** Presente só quando o perfil tem modo_preguicoso=true e há alimentos: um registro por grupo, já gravados. */
+  registros?: Registro[];
 }
 
 export interface Autenticacao {
@@ -154,10 +159,9 @@ export interface EntradaPerfil {
 export interface EntradaConfirmacao {
   tipo_entrada: TipoEntrada;
   descricao_bruta: string;
-  midia_url?: string | null;
-  refeicao_id?: string;
-  alimentos: Alimento[];
+  midia_url: string | null;
   criado_em?: string;
+  grupos: Array<{ refeicao_id: string; alimentos: Alimento[] }>;
 }
 
 /* ---- rede social ---- */

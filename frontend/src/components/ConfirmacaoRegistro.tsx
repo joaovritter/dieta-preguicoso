@@ -1,15 +1,24 @@
 import { useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
-import ButtonBase from '@mui/material/ButtonBase';
 import Dialog from '@mui/material/Dialog';
 import Drawer from '@mui/material/Drawer';
 import Typography from '@mui/material/Typography';
+import BlocoRefeicao from './confirmacao/BlocoRefeicao';
+import {
+  adicionarAlimento,
+  blocosDe,
+  editarAlimento,
+  paraConfirmacao,
+  removerAlimento,
+  trocarRefeicao,
+} from './confirmacao/grupos';
+import type { BlocoEdicao } from './confirmacao/grupos';
 import DetalheAlimento from './detalhe/DetalheAlimento';
 import Erro from './Erro';
 import BotaoCta from './ui/BotaoCta';
 import Interruptor from './ui/Interruptor';
 import RotuloSecao from './ui/RotuloSecao';
-import { milhar, numero, somarAlimentos } from '../lib/format';
+import { milhar, somarAlimentos } from '../lib/format';
 import { mensagemDoErro } from '../lib/api';
 import { useRefeicoes } from '../lib/RefeicoesContext';
 import { corDaRefeicao } from '../lib/visual';
@@ -36,16 +45,17 @@ const ORIGEM: Record<TipoEntrada, string> = { foto: 'foto', audio: 'áudio', tex
 
 export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDescartar, daSalva = false }: Props) {
   const { refeicoes } = useRefeicoes();
-  const [alimentos, setAlimentos] = useState<Alimento[]>(interpretacao.alimentos);
-  const [refeicaoId, setRefeicaoId] = useState<string>(interpretacao.refeicao_sugerida.id);
-  const [editando, setEditando] = useState<number | 'novo' | null>(null);
+  const [blocos, setBlocos] = useState<BlocoEdicao[]>(() => blocosDe(interpretacao));
+  const [editando, setEditando] = useState<{ chave: string; indice: number | 'novo' } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [guardar, setGuardar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  const totais = useMemo(() => somarAlimentos(alimentos), [alimentos]);
-  const refeicao = refeicoes.find((r) => r.id === refeicaoId);
-  const cor = corDaRefeicao(refeicaoId, refeicoes);
+  const rotuloSalvar = blocos.length > 1 ? 'salvar estas refeições' : 'salvar esta refeição';
+  const totais = useMemo(() => somarAlimentos(blocos.flatMap((b) => b.alimentos)), [blocos]);
+  const blocoEditado = editando === null ? undefined : blocos.find((b) => b.chave === editando.chave);
+  const refeicaoEditada = refeicoes.find((r) => r.id === blocoEditado?.refeicao_id);
+  const cor = corDaRefeicao(blocoEditado?.refeicao_id ?? '', refeicoes);
 
   async function confirmar() {
     setSalvando(true);
@@ -56,8 +66,7 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
           tipo_entrada: interpretacao.tipo_entrada,
           descricao_bruta: interpretacao.descricao_bruta,
           midia_url: interpretacao.midia_url,
-          refeicao_id: refeicaoId,
-          alimentos,
+          grupos: paraConfirmacao(blocos),
         },
         guardar,
       );
@@ -68,16 +77,31 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
   }
 
   function salvarDetalhe(alimento: Alimento) {
-    setAlimentos((atual) => (editando === 'novo' ? [...atual, alimento] : atual.map((a, i) => (i === editando ? alimento : a))));
+    if (editando === null) return;
+    const { chave, indice } = editando;
+    setBlocos((atual) => (indice === 'novo' ? adicionarAlimento(atual, chave, alimento) : editarAlimento(atual, chave, indice, alimento)));
     setEditando(null);
   }
 
   function removerDetalhe() {
-    if (typeof editando === 'number') setAlimentos((atual) => atual.filter((_, i) => i !== editando));
+    if (editando !== null && typeof editando.indice === 'number') {
+      const { chave, indice } = editando;
+      setBlocos((atual) => {
+        const restantes = removerAlimento(atual, chave, indice);
+        // Sem nenhum bloco não haveria onde adicionar: mantém um vazio na refeição que saiu.
+        const removido = atual.find((b) => b.chave === chave);
+        return restantes.length > 0 || removido === undefined ? restantes : [{ ...removido, alimentos: [] }];
+      });
+    }
     setEditando(null);
   }
 
-  const emEdicao = editando === 'novo' ? ALIMENTO_VAZIO : editando === null ? undefined : alimentos[editando];
+  const emEdicao =
+    editando === null || blocoEditado === undefined
+      ? undefined
+      : editando.indice === 'novo'
+        ? ALIMENTO_VAZIO
+        : blocoEditado.alimentos[editando.indice];
 
   return (
     <>
@@ -118,58 +142,19 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
           )}
         </Box>
 
-        <Box role="radiogroup" aria-label="refeição" sx={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
-          {refeicoes.map((r) => {
-            const ativa = r.id === refeicaoId;
-            return (
-              <ButtonBase
-                key={r.id}
-                role="radio"
-                aria-checked={ativa}
-                onClick={() => setRefeicaoId(r.id)}
-                sx={{
-                  minHeight: 34,
-                  px: '13px',
-                  borderRadius: '9px',
-                  fontFamily: 'inherit',
-                  fontSize: 11.5,
-                  fontWeight: ativa ? 600 : 500,
-                  border: ativa ? 'none' : '1.4px solid',
-                  borderColor: 'neutro.borda',
-                  bgcolor: ativa ? 'pilula.sobrou.fg' : 'transparent',
-                  color: ativa ? 'primary.contrastText' : 'text.secondary',
-                }}
-              >
-                {r.nome.toLowerCase()}
-              </ButtonBase>
-            );
-          })}
-        </Box>
-
-        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-          {alimentos.map((alimento, indice) => (
-            <ButtonBase
-              key={indice}
-              onClick={() => setEditando(indice)}
-              sx={{ display: 'flex', alignItems: 'center', gap: '10px', py: '12px', borderTop: '1px solid', borderColor: 'neutro.linha', fontFamily: 'inherit', textAlign: 'left' }}
-            >
-              <Box component="span" sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1px' }}>
-                <Box component="span" sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1.2 }}>{alimento.nome}</Box>
-                <Box component="span" sx={{ fontSize: 11.5, lineHeight: 1, color: 'text.secondary' }}>{alimento.quantidade_estimada}</Box>
-              </Box>
-              <Box component="span" sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1, fontVariantNumeric: 'tabular-nums', borderBottom: '1.6px solid', borderColor: 'text.primary', pb: '2px' }}>
-                {numero(alimento.calorias)}
-              </Box>
-              <Box component="span" sx={{ fontWeight: 500, fontSize: 11, color: 'text.secondary' }}>kcal</Box>
-            </ButtonBase>
-          ))}
-          <ButtonBase
-            onClick={() => setEditando('novo')}
-            sx={{ minHeight: 44, mt: '8px', border: '1.4px dashed', borderColor: 'neutro.borda', borderRadius: '11px', fontFamily: 'inherit', fontWeight: 500, fontSize: 12.5, color: 'text.secondary', '&:hover': { borderColor: 'text.primary', color: 'text.primary' } }}
-          >
-            + adicionar alimento
-          </ButtonBase>
-        </Box>
+        {blocos.map((bloco, indice) => (
+          <BlocoRefeicao
+            key={bloco.chave}
+            bloco={bloco}
+            refeicoes={refeicoes}
+            mostrarTotal={blocos.length > 1}
+            indice={indice}
+            totalBlocos={blocos.length}
+            aoTrocarRefeicao={(id) => setBlocos((atual) => trocarRefeicao(atual, bloco.chave, id))}
+            aoEditar={(indice) => setEditando({ chave: bloco.chave, indice })}
+            aoAdicionar={() => setEditando({ chave: bloco.chave, indice: 'novo' })}
+          />
+        ))}
 
         <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', pt: '14px', borderTop: '1.6px solid', borderColor: 'text.primary' }}>
           <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '6px' }}>
@@ -185,8 +170,8 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
 
         {!daSalva && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <Typography sx={{ flex: 1, fontWeight: 500, fontSize: 14 }}>salvar esta refeição</Typography>
-            <Interruptor rotulo="salvar esta refeição" ligado={guardar} aoMudar={setGuardar} disabled={salvando} />
+            <Typography sx={{ flex: 1, fontWeight: 500, fontSize: 14 }}>{rotuloSalvar}</Typography>
+            <Interruptor rotulo={rotuloSalvar} ligado={guardar} aoMudar={setGuardar} disabled={salvando} />
           </Box>
         )}
 
@@ -194,7 +179,7 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
           <BotaoCta variante="perigo" disabled={salvando} onClick={aoDescartar} sx={{ flex: '0 0 38%' }}>
             descartar
           </BotaoCta>
-          <BotaoCta disabled={alimentos.length === 0 || salvando} onClick={() => void confirmar()} sx={{ flex: 1 }}>
+          <BotaoCta disabled={!blocos.some((b) => b.alimentos.length > 0) || salvando} onClick={() => void confirmar()} sx={{ flex: 1 }}>
             {salvando ? 'salvando...' : 'confirmar'}
           </BotaoCta>
         </Box>
@@ -203,12 +188,12 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
       <Dialog fullScreen open={emEdicao !== undefined} onClose={() => setEditando(null)} slotProps={{ paper: { sx: { bgcolor: 'background.default', backgroundImage: 'none' } } }}>
         {emEdicao !== undefined && (
           <DetalheAlimento
-            key={String(editando)}
+            key={`${editando?.chave}-${editando?.indice}`}
             alimento={emEdicao}
-            refeicaoNome={refeicao?.nome.toLowerCase() ?? interpretacao.refeicao_sugerida.nome.toLowerCase()}
+            refeicaoNome={refeicaoEditada?.nome.toLowerCase() ?? ''}
             cor={cor}
             salvando={false}
-            comecarEditando={editando === 'novo'}
+            comecarEditando={editando?.indice === 'novo'}
             aoVoltar={() => setEditando(null)}
             aoSalvar={salvarDetalhe}
             aoRemover={removerDetalhe}

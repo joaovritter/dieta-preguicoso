@@ -75,16 +75,22 @@ interface Registro {
   criado_em: string;
 }
 
+/** Alimentos que a IA ligou a uma refeição. */
+interface GrupoInterpretado {
+  refeicao_sugerida: Refeicao;
+  alimentos: Alimento[];
+  totais: { calorias: number; carboidrato_g: number; proteina_g: number; gordura_g: number };
+}
+
 /** Resultado de uma interpretação da IA, ainda não gravada. */
 interface Interpretacao {
   tipo_entrada: TipoEntrada;
   descricao_bruta: string;
   midia_url: string | null;
-  refeicao_sugerida: Refeicao;
-  alimentos: Alimento[];
-  totais: { calorias: number; carboidrato_g: number; proteina_g: number; gordura_g: number };
-  /** Presente só quando o perfil tem modo_preguicoso=true: o registro já foi gravado. */
-  registro?: Registro;
+  /** Um grupo por refeição citada; sem citação, um grupo só, na refeição do horário. Sempre há pelo menos 1: nada reconhecido = um grupo com `alimentos: []` na refeição do horário. */
+  grupos: GrupoInterpretado[];
+  /** Presente só quando o perfil tem modo_preguicoso=true e há alimentos reconhecidos (grupo vazio não grava): um registro por grupo, já gravados. */
+  registros?: Registro[];
 }
 
 type MetodoCalculo = 'aparelho' | 'frequencia_cardiaca' | 'met';
@@ -224,20 +230,32 @@ Body: `{ texto: string, criado_em?: string }` → `200 Interpretacao`
 ### `POST /api/registros/audio`
 `multipart/form-data`, campo `arquivo` (webm/mp3/m4a/wav/ogg, ≤ 25 MB) e campo opcional `criado_em` → `200 Interpretacao`
 
-`criado_em` (ISO 8601) serve para registrar num dia passado: a `refeicao_sugerida` é detectada
-por ele e, no modo preguiçoso, o registro já nasce com essa data. Omitido = agora. No futuro
-(mais de 5 min à frente do servidor) → `400 VALIDACAO`, sem chamar a IA. No fluxo com
-confirmação, o cliente repassa o mesmo `criado_em` ao `POST /api/registros/confirmar`.
+Uma entrada que cita várias refeições ("café da manhã 2 ovos, almoço arroz e feijão") volta em
+vários `grupos`, um por refeição da pessoa; nome desconhecido ou ausente cai na refeição do
+horário, e grupos que caem na mesma refeição se juntam (no máximo 40 alimentos somando todos).
+
+`criado_em` (ISO 8601) serve para registrar num dia passado: a refeição do horário é detectada
+por ele. Omitido = agora. No futuro (mais de 5 min à frente do servidor) → `400 VALIDACAO`, sem
+chamar a IA. No fluxo com confirmação, o cliente repassa o mesmo `criado_em` ao
+`POST /api/registros/confirmar`.
+
+**Horário de cada registro (regra B), calculado só no servidor.** Seja `base` = `criado_em` ou
+agora. A refeição do horário de `base` nasce em `base`. Outra refeição citada nasce no início
+dela (`inicio`) no dia local de `base`; se esse início ainda estiver no futuro, nasce em `base`.
+No modo preguiçoso os registros são gravados assim (numa transação) e voltam em `registros`.
 
 ### `POST /api/registros/confirmar`
-Body: `{ tipo_entrada, descricao_bruta, midia_url?, refeicao_id?, alimentos: Alimento[], criado_em? }`
-`refeicao_id` omitida → detectada pelo horário. `404 NAO_ENCONTRADO` se `refeicao_id` não for
-sua. → `201 Registro`
+Body: `{ tipo_entrada, descricao_bruta, midia_url?, criado_em?, grupos: [{ refeicao_id: uuid, alimentos: Alimento[] (1..40) }] (1..10) }`,
+com no máximo 40 alimentos somando todos os grupos e cada `refeicao_id` no máximo uma vez (repetida → `400 VALIDACAO`) → `201 { registros: Registro[] }`, um por grupo,
+na ordem de `grupos`, gravados numa transação. O cliente não envia horário por grupo: ele sai da
+regra B (acima), com `base = criado_em ?? agora`. `criado_em` no futuro → `400 VALIDACAO`.
+`404 NAO_ENCONTRADO` se algum `refeicao_id` não for seu.
 `midia_url` só vale se for um `/uploads/...` do próprio servidor ainda não usado: formato inválido ou
 já referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto_url` (arquivo de outra
-linha, p. ex. visto no feed) ou cujo arquivo não existe mais em disco → `400 VALIDACAO`. Exceção: se a mídia já é de
-um registro do próprio usuário, reenviar o confirmar é idempotente e devolve esse registro com `200`
-(retry quando a resposta se perdeu). Ao apagar o registro ou limpar mídias antigas, o
+linha, p. ex. visto no feed) ou cujo arquivo não existe mais em disco → `400 VALIDACAO`. Todos os
+registros do lote compartilham a mesma `midia_url`. Exceção: se a mídia já é de registros do próprio
+usuário, reenviar o confirmar é idempotente e devolve esses registros com `200 { registros }`
+(retry quando a resposta se perdeu); nesse retry os registros vêm ordenados por horário, não pela ordem de `grupos`. Ao apagar um registro ou limpar mídias antigas, o
 arquivo só sai do disco se nenhuma outra linha o referenciar.
 
 ### `PATCH /api/registros/:id`

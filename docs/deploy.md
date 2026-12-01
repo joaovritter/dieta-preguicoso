@@ -336,3 +336,5 @@ apertar, troque `OPENAI_MODEL_TEXTO` e `OPENAI_MODEL_VISAO` para `gpt-4o-mini`.
 
 Nos dois casos a estimativa é de um modelo olhando foto ou lendo frase: serve para
 tendência, não para prescrição. A tela de confirmação existe por causa disso.
+
+Atualização com várias refeições por entrada: depois de subir esta versão, recarregue o app em qualquer aba do navegador ou celular que já estava aberta. O bundle antigo quebra com o novo formato da interpretação (`grupos`).

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../lib/erros.js';
 import { arredondar } from '../domain/nutricao.js';
+import type { GrupoLido } from '../domain/gruposRefeicao.js';
 import type { Alimento } from '../domain/tipos.js';
 
 /**
@@ -29,8 +30,15 @@ const alimentoSchema = z.object({
   gordura_g: numeroTolerante,
 });
 
-const respostaSchema = z.object({
+const grupoSchema = z.object({
+  // Qualquer coisa que não seja texto vira "sem refeição citada".
+  refeicao: z.preprocess((v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null), z.string().nullable()),
   alimentos: z.array(alimentoSchema).max(40),
+});
+
+const respostaSchema = z.object({
+  refeicoes: z.array(grupoSchema).max(100).optional(),
+  alimentos: z.array(alimentoSchema).max(40).optional(),
 });
 
 /** Schema público para validar alimentos vindos do cliente (tela de confirmação). */
@@ -70,22 +78,43 @@ export function textoOpcional(bruto: string, chave: string): string {
   }
 }
 
-export function parsearAlimentos(bruto: string): Alimento[] {
-  const resultado = respostaSchema.safeParse(extrairJson(bruto));
-  if (!resultado.success) {
-    throw new AppError(
-      'IA_RESPOSTA_INVALIDA',
-      'a IA não reconheceu nenhum alimento aí. tente outra foto ou escreva o que você comeu',
-    );
-  }
-  return resultado.data.alimentos.map((a) => ({
+/** Total de alimentos de todos os grupos, para o log. */
+export function contarAlimentos(grupos: GrupoLido[]): number {
+  return grupos.reduce((n, g) => n + g.alimentos.length, 0);
+}
+
+function arredondarAlimento(a: z.infer<typeof alimentoSchema>): Alimento {
+  return {
     nome: a.nome,
     quantidade_estimada: a.quantidade_estimada,
     calorias: arredondar(a.calorias),
     carboidrato_g: arredondar(a.carboidrato_g),
     proteina_g: arredondar(a.proteina_g),
     gordura_g: arredondar(a.gordura_g),
-  }));
+  };
+}
+
+/**
+ * Lê a resposta da IA em grupos por refeição. Aceita `{"refeicoes":[...]}` e o
+ * formato antigo `{"alimentos":[...]}` (um grupo sem refeição citada). Resposta
+ * sem nenhuma lista de alimentos é inválida; lista vazia é válida — o chamador
+ * decide que não há o que gravar.
+ */
+export function parsearGrupos(bruto: string): GrupoLido[] {
+  const resultado = respostaSchema.safeParse(extrairJson(bruto));
+  const dados = resultado.success ? resultado.data : null;
+  const grupos: GrupoLido[] = dados?.refeicoes?.length
+    ? dados.refeicoes.map((g) => ({ refeicao: g.refeicao, alimentos: g.alimentos.map(arredondarAlimento) }))
+    : dados?.alimentos
+      ? [{ refeicao: null, alimentos: dados.alimentos.map(arredondarAlimento) }]
+      : [];
+  if (grupos.length === 0) {
+    throw new AppError(
+      'IA_RESPOSTA_INVALIDA',
+      'a IA não reconheceu nenhum alimento aí. tente outra foto ou escreva o que você comeu',
+    );
+  }
+  return grupos;
 }
 
 const RE_ML = /(\d+(?:[.,]\d+)?)\s*(ml|mls|mililitros?|l|litros?|copos?|garrafas?)?/i;

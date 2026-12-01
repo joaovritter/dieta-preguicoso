@@ -2,11 +2,11 @@ import { createReadStream } from 'node:fs';
 import OpenAI from 'openai';
 import { env } from '../env.js';
 import { AppError } from '../lib/erros.js';
-import type { Alimento } from '../domain/tipos.js';
+import type { GrupoLido } from '../domain/gruposRefeicao.js';
 import { logFalha, logSucesso, type Contexto, type Entrada } from './log.js';
-import { extrairJson, parsearAlimentos } from './parse.js';
+import { contarAlimentos, extrairJson, parsearGrupos } from './parse.js';
 import { parsearAtividades, parsearAtividadesVisao, type AtividadeLida } from './parseAtividade.js';
-import { INSTRUCAO, PEDE_DESCRICAO } from './prompt.js';
+import { INSTRUCAO, PEDE_DESCRICAO, pedeRefeicoes } from './prompt.js';
 import { INSTRUCAO_ATIVIDADE, PEDE_DESCRICAO_ATIVIDADE } from './promptAtividade.js';
 import { classificarExcecao, falha } from './retentativa.js';
 import type {
@@ -91,13 +91,13 @@ function imagemEm(instrucao: string, base64: string, mimetype: string): Usuario 
 }
 
 /** Interpreta uma descrição em texto livre do que foi comido. */
-function interpretarTexto(texto: string): Promise<Alimento[]> {
+function interpretarTexto(texto: string, refeicoes: string[]): Promise<GrupoLido[]> {
   const ctx = contexto('texto', env.modeloTexto, Date.now());
-  return pedirJson(ctx, env.modeloTexto, INSTRUCAO, envolver(texto), parsearAlimentos, (a) => a.length);
+  return pedirJson(ctx, env.modeloTexto, INSTRUCAO + pedeRefeicoes(refeicoes), envolver(texto), parsearGrupos, contarAlimentos);
 }
 
 function visaoDeComida(bruto: string): ResultadoVisao {
-  const alimentos = parsearAlimentos(bruto);
+  const grupos = parsearGrupos(bruto);
 
   let descricao = '';
   try {
@@ -107,21 +107,21 @@ function visaoDeComida(bruto: string): ResultadoVisao {
     // Descrição é enfeite; se não vier, monta a partir dos nomes dos alimentos.
   }
   if (descricao === '') {
-    descricao = alimentos.map((a) => a.nome).join(', ') || 'foto sem alimento identificado';
+    descricao = grupos.flatMap((g) => g.alimentos.map((a) => a.nome)).join(', ') || 'foto sem alimento identificado';
   }
-  return { alimentos, descricao };
+  return { grupos, descricao };
 }
 
 /** Interpreta a foto de um prato ou de um alimento avulso. */
-function interpretarImagem(base64: string, mimetype: string): Promise<ResultadoVisao> {
+function interpretarImagem(base64: string, mimetype: string, refeicoes: string[]): Promise<ResultadoVisao> {
   const ctx = contexto('foto', env.modeloVisao, Date.now());
   return pedirJson(
     ctx,
     env.modeloVisao,
-    INSTRUCAO + PEDE_DESCRICAO,
+    INSTRUCAO + pedeRefeicoes(refeicoes) + PEDE_DESCRICAO,
     imagemEm('Identifique os alimentos desta refeição e estime as porções.', base64, mimetype),
     visaoDeComida,
-    (v) => v.alimentos.length,
+    (v) => contarAlimentos(v.grupos),
   );
 }
 
@@ -143,15 +143,22 @@ async function transcreverAudio(caminho: string, ctx: Contexto): Promise<string>
  * Whisper transcreve, o chat interpreta: dois passos, porque o modelo de texto
  * não ouve. O log sai uma vez só, como `audio`, para não parecer registro duplo.
  */
-async function interpretarAudio(caminho: string, _mimetype: string): Promise<ResultadoAudio> {
+async function interpretarAudio(caminho: string, _mimetype: string, refeicoes: string[]): Promise<ResultadoAudio> {
   const ctx = contexto('audio', `${env.modeloAudio}+${env.modeloTexto}`, Date.now());
   const transcricao = await transcreverAudio(caminho, ctx);
   if (transcricao === '') {
     logSucesso(ctx, 0);
-    return { transcricao, alimentos: [] };
+    return { transcricao, grupos: [] };
   }
-  const alimentos = await pedirJson(ctx, env.modeloTexto, INSTRUCAO, envolver(transcricao), parsearAlimentos, (a) => a.length);
-  return { transcricao, alimentos };
+  const grupos = await pedirJson(
+    ctx,
+    env.modeloTexto,
+    INSTRUCAO + pedeRefeicoes(refeicoes),
+    envolver(transcricao),
+    parsearGrupos,
+    contarAlimentos,
+  );
+  return { transcricao, grupos };
 }
 
 function interpretarAtividadeTexto(texto: string): Promise<AtividadeLida[]> {

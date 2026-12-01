@@ -25,7 +25,7 @@ describe('parsearVisao', () => {
     const bruto = '{"descricao":"prato feito","alimentos":[{"nome":"arroz","quantidade_estimada":"150g","calorias":195,"carboidrato_g":42,"proteina_g":4,"gordura_g":0.4}]}';
     const r = parsearVisao(bruto);
     expect(r.descricao).toBe('prato feito');
-    expect(r.alimentos).toHaveLength(1);
+    expect(r.grupos[0]?.alimentos).toHaveLength(1);
   });
 
   it('sem descrição, monta uma a partir dos nomes', () => {
@@ -43,7 +43,7 @@ describe('parsearAudio', () => {
     const bruto = '{"transcricao":"comi dois ovos","alimentos":[{"nome":"ovo cozido","quantidade_estimada":"2 unidades","calorias":140,"carboidrato_g":1,"proteina_g":12,"gordura_g":10}]}';
     const r = parsearAudio(bruto);
     expect(r.transcricao).toBe('comi dois ovos');
-    expect(r.alimentos[0]?.nome).toBe('ovo cozido');
+    expect(r.grupos[0]?.alimentos[0]?.nome).toBe('ovo cozido');
   });
 
   it('aguenta o JSON embrulhado em cerca de markdown', () => {

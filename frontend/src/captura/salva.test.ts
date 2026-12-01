@@ -33,8 +33,9 @@ describe('refeicaoDoHorario', () => {
 describe('interpretacaoDeSalva', () => {
   it('soma os totais e descreve só os alimentos', () => {
     const r = interpretacaoDeSalva([pao, queijo], refeicoes, em(8));
-    expect(r?.refeicao_sugerida.id).toBe('cafe');
-    expect(r?.totais.calorias).toBe(270);
+    expect(r?.grupos).toHaveLength(1);
+    expect(r?.grupos[0]?.refeicao_sugerida.id).toBe('cafe');
+    expect(r?.grupos[0]?.totais.calorias).toBe(270);
     expect(r?.descricao_bruta).toBe('55g de pão, 35g de queijo');
     expect(r?.midia_url).toBeNull();
   });
