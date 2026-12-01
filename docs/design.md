@@ -38,10 +38,21 @@ maiúsculas, `letter-spacing .16em`, texto mudo. Título de tela: 700 22px.
 ## Navegação
 
 Tab bar **Liquid Glass** flutuante (`frontend/src/components/tabbar/`):
-`início · social · [+] · calendário · perfil`. Vidro com blur + saturate, borda clara de 1 px,
+`início · social · [+] · saldo · calendário · perfil`. Vidro com blur + saturate, borda clara de 1 px,
 sombra, reflexo que segue o ponteiro, indicador que escorre entre abas (`layoutId` + esticada),
 encolhe ao rolar para baixo e volta ao rolar para cima. O `+` abre `foto · áudio · texto`.
 Login, detalhe de item, subtelas de perfil e a confirmação da IA ficam sem a barra.
+
+### Tela saldo (`/saldo`)
+
+Mesmo `NavegacaoDia` e `?data=` da tela inicial. Cartão com **comeu · gastou · saldo** (saldo em
+34 px). O saldo fica em `status.meta` quando vai na direção do objetivo do perfil (déficit para
+perder peso, superávit para ganhar massa, |saldo| ≤ 150 para manter) e em `text.primary` no
+resto — nunca `error`. Barra "gastou" empilhada (base em `neutro.fraco`, atividades alternando
+`status.meta`/`status.sobrou`) e barra "comeu" (`text.primary`) na mesma escala, com a frase
+"déficit de X se parar por aqui" ou "X kcal a mais" e o chip do peso usado levando a `/perfil/peso`.
+Lista hairline de atividades abre `/atividades/:id`. Perfil incompleto: aviso com atalho para
+`/perfil/dados`.
 
 ## Status do dia (cores)
 
@@ -56,6 +67,6 @@ Login, detalhe de item, subtelas de perfil e a confirmação da IA ficam sem a b
 
 ## Acessibilidade
 
-Contraste mínimo 4.5:1 no texto. Alvos de toque ≥ 44 px (itens da tab bar 50×46).
+Contraste mínimo 4.5:1 no texto. Alvos de toque ≥ 44 px (itens da tab bar 52×46).
 Barras com `role="progressbar"` e `aria-valuenow`. Foco visível na cor da marca.
 Tab bar em `<nav aria-label="navegação principal">`, aba ativa com `aria-current="page"`.

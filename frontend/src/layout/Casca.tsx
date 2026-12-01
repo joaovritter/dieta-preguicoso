@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import LiquidGlassTabBar from '../components/tabbar/LiquidGlassTabBar';
 import type { ItemTab } from '../components/tabbar/LiquidGlassTabBar';
-import { IconeCalendario, IconeInicio, IconePerfil, IconeSocial } from '../components/tabbar/icones';
+import { IconeCalendario, IconeInicio, IconePerfil, IconeSaldo, IconeSocial } from '../components/tabbar/icones';
 import MenuCaptura from '../components/captura/MenuCaptura';
 import { api } from '../lib/api';
 import { abaDaRota, ehIdAba, ROTA_DA_ABA } from './abas';
@@ -32,6 +32,7 @@ export default function Casca() {
   const itens: ItemTab[] = [
     { id: 'inicio', rotulo: 'início', icone: <IconeInicio /> },
     { id: 'social', rotulo: 'social', icone: <IconeSocial />, badge: pedidosRecebidos },
+    { id: 'saldo', rotulo: 'saldo', icone: <IconeSaldo /> },
     { id: 'calendario', rotulo: 'calendário', icone: <IconeCalendario /> },
     { id: 'perfil', rotulo: 'perfil', icone: <IconePerfil /> },
   ];

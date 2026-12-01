@@ -14,6 +14,7 @@ import PerfilPage from './pages/Perfil';
 import ConfiguracoesPage from './pages/Configuracoes';
 import GrupoPage from './pages/Grupo';
 import PerfilPublico from './pages/PerfilPublico';
+import Saldo from './pages/Saldo';
 import Social from './pages/Social';
 import DetalheItemPage from './pages/DetalheItemPage';
 import MetasPage from './pages/perfil/MetasPage';
@@ -49,6 +50,7 @@ function Rotas() {
       >
         <Route index element={<Home />} />
         <Route path="relatorio" element={<Relatorio />} />
+        <Route path="saldo" element={<Saldo />} />
         <Route path="calendario" element={<CalendarioPage />} />
         <Route path="social" element={<Social />} />
         <Route path="grupos/:id" element={<GrupoPage />} />

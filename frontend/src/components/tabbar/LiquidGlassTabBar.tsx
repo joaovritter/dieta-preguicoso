@@ -68,7 +68,7 @@ export default function LiquidGlassTabBar({ itens, ativo, aoTrocar, acaoCentral 
     aoTrocar(id);
   }
 
-  const meio = Math.ceil(itens.length / 2);
+  const meio = Math.floor(itens.length / 2);
   const renderizar = (item: ItemTab) => (
     <TabBarItem
       key={item.id}

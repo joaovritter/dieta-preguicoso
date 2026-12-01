@@ -320,3 +320,90 @@ export interface RelatorioMes {
   por_refeicao: RelatorioRefeicao[];
   dias: RelatorioDia[];
 }
+
+export interface PontoPeso {
+  peso_kg: number;
+  registrado_em: string;
+}
+
+export type MetodoCalculo = 'aparelho' | 'frequencia_cardiaca' | 'met';
+
+export interface Atividade {
+  id: string;
+  tipo: string;
+  nome: string;
+  origem: string;
+  duracao_min: number;
+  esforco: number | null;
+  fc_media: number | null;
+  distancia_km: number | null;
+  kcal_aparelho: number | null;
+  kcal_aparelho_ativas: boolean | null;
+  kcal: number;
+  metodo_calculo: MetodoCalculo;
+  realizada_em: string;
+  entrada_id: string | null;
+}
+
+export interface EntradaAtividade {
+  id: string;
+  tipo_entrada: TipoEntrada;
+  descricao_bruta: string;
+  midia_url: string | null;
+  criado_em: string;
+}
+
+/** Atividade lida pela IA; `duracao_min` null = a confirmação exige o preenchimento. */
+export interface AtividadeLida {
+  tipo: string;
+  nome: string;
+  duracao_min: number | null;
+  esforco: number | null;
+  fc_media: number | null;
+  distancia_km: number | null;
+  kcal_aparelho: number | null;
+  kcal_aparelho_ativas: boolean | null;
+}
+
+export interface InterpretacaoAtividade {
+  tipo_entrada: TipoEntrada;
+  descricao_bruta: string;
+  midia_url: string | null;
+  /** Prévia calculada; null onde falta a duração. */
+  atividades: Array<AtividadeLida & { kcal: number | null; metodo_calculo: MetodoCalculo | null }>;
+  /** Presente só quando o modo preguiçoso gravou (toda atividade com duração). */
+  gravado?: { entrada: EntradaAtividade; atividades: Atividade[] };
+}
+
+/** Atividade enviada na prévia e na confirmação. */
+export interface AtividadeEntrada {
+  tipo: string;
+  nome: string;
+  duracao_min: number;
+  esforco?: number | null;
+  fc_media?: number | null;
+  distancia_km?: number | null;
+  kcal_aparelho?: number | null;
+  kcal_aparelho_ativas?: boolean | null;
+}
+
+export interface EntradaConfirmacaoAtividade {
+  tipo_entrada: TipoEntrada;
+  descricao_bruta: string;
+  midia_url?: string | null;
+  realizada_em?: string;
+  atividades: AtividadeEntrada[];
+}
+
+export interface SaldoDia {
+  data: string;
+  perfil_completo: boolean;
+  peso_kg_usado: number | null;
+  tmb: number | null;
+  base_kcal: number | null;
+  comeu: number;
+  atividades: Atividade[];
+  gasto_atividades: number;
+  gasto_total: number | null;
+  saldo: number | null;
+}
