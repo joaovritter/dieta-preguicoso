@@ -129,7 +129,15 @@ export default function DetalheAtividadePage() {
         </Box>
       )}
       {atividade === null || form === null ? (
-        <Typography sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>{erro === null ? 'carregando...' : ''}</Typography>
+        <Box sx={{ maxWidth: 480, mx: 'auto', p: '14px 22px' }}>
+          {erro === null ? (
+            <Typography sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>carregando...</Typography>
+          ) : (
+            <ButtonBase onClick={() => navigate(voltarPara)} sx={{ minHeight: 32, fontFamily: 'inherit', fontWeight: 600, fontSize: 13, color: 'text.secondary' }}>
+              ← voltar
+            </ButtonBase>
+          )}
+        </Box>
       ) : (
         <Box
           component={motion.div}

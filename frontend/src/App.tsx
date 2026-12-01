@@ -70,7 +70,7 @@ function Rotas() {
 
       <Route path="/atividades/:id" element={<Protegida><DetalheAtividadePage /></Protegida>} />
 
-      <Route path="/configuracoes"element={<Protegida><ConfiguracoesPage /></Protegida>} />
+      <Route path="/configuracoes" element={<Protegida><ConfiguracoesPage /></Protegida>} />
       <Route path="/perfil/metas" element={<Protegida><MetasPage /></Protegida>} />
       <Route path="/perfil/dados" element={<Protegida><DadosPage /></Protegida>} />
       <Route path="/perfil/refeicoes" element={<Protegida><RefeicoesPage /></Protegida>} />
