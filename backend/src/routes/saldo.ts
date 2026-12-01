@@ -36,7 +36,7 @@ rotasSaldo.get('/dia', async (req, res, next) => {
     res.json({
       data: dia,
       perfil_completo: corpo !== null,
-      peso_kg_usado: peso,
+      peso_kg_usado: peso === null ? null : arredondar(peso),
       tmb: corpo ? arredondar(corpo.tmb) : null,
       base_kcal: base,
       comeu,

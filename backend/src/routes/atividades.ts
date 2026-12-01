@@ -27,7 +27,7 @@ const limiteIA = limiteTaxa({
   janelaMs: 60 * 60 * 1000,
   maximo: 60,
   chave: porUsuario,
-  mensagem: 'muitos registros em pouco tempo, aguarde um pouco',
+  mensagem: 'muitas atividades em pouco tempo, aguarde um pouco',
 });
 
 /** Envolve o middleware do multer para que o erro caia no `next` em vez de estourar. */
