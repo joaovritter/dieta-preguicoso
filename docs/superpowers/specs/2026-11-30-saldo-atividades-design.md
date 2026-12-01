@@ -21,6 +21,14 @@ Treino é opcional: dia sem atividade também tem saldo (só a base parada).
 - Estrutura que aceite, no futuro, atividades no feed social e integrações (Strava,
   relógio) sem refazer o modelo.
 
+## Entrada: texto livre, não formulário
+
+Decisão do usuário. Uma caixa de texto livre com placeholder de exemplo, mais áudio e print —
+as três entradas funcionam igual (manda, a IA organiza), como na comida. Formulário obrigaria
+preencher e salvar uma atividade por vez; o texto livre aceita "treinei 1h e corri 30 min" numa
+frase. Os campos estruturados aparecem **depois**, na confirmação e no detalhe, já preenchidos,
+só para corrigir.
+
 ## Não-objetivos (agora)
 
 - Atividades no feed, ranking ou perfil público.
@@ -52,6 +60,10 @@ Pensado como um serviço à parte dentro do mesmo app:
   `layout/abas.ts` + tab bar; chamada extra no job de limpeza de mídia em `index.ts`;
   seções novas em `docs/api-contract.md` e `docs/design.md`.
 - Exceção deliberada: o modo preguiçoso vira regra compartilhada (seção própria abaixo).
+- Histórico de peso é do **perfil** (não do saldo) e toca código existente: `routes/me.ts`
+  (`PUT /api/me` grava ponto quando o peso muda; rotas `GET/POST /api/me/peso`),
+  `repos/usuarios.ts` ou repo próprio `repos/peso.ts`, a lista do perfil ganha o item "peso"
+  e a página `pages/perfil/PesoPage.tsx`.
 
 ## Abordagens consideradas
 
@@ -316,6 +328,16 @@ interface InterpretacaoAtividade {
 - `ai/parseAtividade.test.ts`: JSON válido, múltiplas atividades, campos fora de faixa →
   null, slug desconhecido → `exercicio_generico`, lixo → `IA_RESPOSTA_INVALIDA`.
 - Sem teste com rede.
+
+## Futuro (registrado, não construir agora)
+
+Pedido do usuário: deixar no plano e implementar de um jeito que facilite.
+- **Atividades no feed social** (curtir/comentar treino, ranking). O modelo já permite: cada
+  atividade é uma linha com id, `user_id` e `realizada_em` — o feed vira uma consulta.
+- **Integrações** (Strava, Garmin, Apple Saúde, Google Fit). O modelo já permite: linha com
+  `origem='<serviço>'` e `entrada_id` nulo; um id externo para deduplicar entra na migration da
+  integração.
+- Passos do dia, gráfico semanal/mensal de déficit, meta de peso, editar pesagens antigas.
 
 ## Entrega
 
