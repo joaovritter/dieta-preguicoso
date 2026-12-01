@@ -140,7 +140,7 @@ export async function atualizarRegistro(
   if (!atual) return null;
 
   // `calorias` de cada alimento é sempre recalculado a partir dos macros ao editar —
-  // a IA continua livre para estimar na primeira vez (criarRegistro não passa por aqui).
+  // a IA continua livre para estimar na primeira vez (criarRegistros não passa por aqui).
   const alimentos = campos.alimentos
     ? recalcularCaloriasDosAlimentos(campos.alimentos)
     : atual.alimentos_detectados;

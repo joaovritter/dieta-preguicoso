@@ -51,6 +51,7 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
   const [guardar, setGuardar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const rotuloSalvar = blocos.length > 1 ? 'salvar estas refeições' : 'salvar esta refeição';
   const totais = useMemo(() => somarAlimentos(blocos.flatMap((b) => b.alimentos)), [blocos]);
   const blocoEditado = editando === null ? undefined : blocos.find((b) => b.chave === editando.chave);
   const refeicaoEditada = refeicoes.find((r) => r.id === blocoEditado?.refeicao_id);
@@ -141,12 +142,14 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
           )}
         </Box>
 
-        {blocos.map((bloco) => (
+        {blocos.map((bloco, indice) => (
           <BlocoRefeicao
             key={bloco.chave}
             bloco={bloco}
             refeicoes={refeicoes}
             mostrarTotal={blocos.length > 1}
+            indice={indice}
+            totalBlocos={blocos.length}
             aoTrocarRefeicao={(id) => setBlocos((atual) => trocarRefeicao(atual, bloco.chave, id))}
             aoEditar={(indice) => setEditando({ chave: bloco.chave, indice })}
             aoAdicionar={() => setEditando({ chave: bloco.chave, indice: 'novo' })}
@@ -167,8 +170,8 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
 
         {!daSalva && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <Typography sx={{ flex: 1, fontWeight: 500, fontSize: 14 }}>salvar esta refeição</Typography>
-            <Interruptor rotulo="salvar esta refeição" ligado={guardar} aoMudar={setGuardar} disabled={salvando} />
+            <Typography sx={{ flex: 1, fontWeight: 500, fontSize: 14 }}>{rotuloSalvar}</Typography>
+            <Interruptor rotulo={rotuloSalvar} ligado={guardar} aoMudar={setGuardar} disabled={salvando} />
           </Box>
         )}
 

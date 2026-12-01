@@ -72,6 +72,14 @@ describe('montarGrupos', () => {
     expect(r[0]!.alimentos).toEqual([ovos, arroz]);
   });
 
+  it('grupo único sem refeição cai na do horário, e o horário dela é a base', () => {
+    const base = local(12, 30);
+    const r = montarGrupos([{ refeicao: null, alimentos: [ovos] }], refeicoes, base, TZ);
+    expect(r).toHaveLength(1);
+    expect(r[0]!.refeicao.id).toBe('almoco');
+    expect(horarioDaRefeicao(r[0]!.refeicao, base, base, TZ, refeicoes)).toEqual(base);
+  });
+
   it('descarta grupo sem alimento', () => {
     const r = montarGrupos(
       [

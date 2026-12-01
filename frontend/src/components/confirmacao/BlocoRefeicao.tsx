@@ -10,16 +10,26 @@ interface Props {
   refeicoes: Refeicao[];
   /** Mostra o total do bloco; com um bloco só, o total geral já cumpre esse papel. */
   mostrarTotal: boolean;
+  /** Posição do bloco (começa em 0) e quantos existem; com mais de um, separa e rotula. */
+  indice: number;
+  totalBlocos: number;
   aoTrocarRefeicao: (refeicaoId: string) => void;
   aoEditar: (indice: number) => void;
   aoAdicionar: () => void;
 }
 
 /** Uma refeição da confirmação: chips para trocar, alimentos editáveis e total do bloco. */
-export default function BlocoRefeicao({ bloco, refeicoes, mostrarTotal, aoTrocarRefeicao, aoEditar, aoAdicionar }: Props) {
+export default function BlocoRefeicao({ bloco, refeicoes, mostrarTotal, indice, totalBlocos, aoTrocarRefeicao, aoEditar, aoAdicionar }: Props) {
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      <Box role="radiogroup" aria-label="refeição" sx={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '18px',
+        ...(indice > 0 && { borderTop: '1.6px solid', borderColor: 'neutro.borda', pt: '18px' }),
+      }}
+    >
+      <Box role="radiogroup" aria-label={totalBlocos > 1 ? `refeição do bloco ${indice + 1}` : 'refeição'} sx={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
         {refeicoes.map((r) => {
           const ativa = r.id === bloco.refeicao_id;
           return (

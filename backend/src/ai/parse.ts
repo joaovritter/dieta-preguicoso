@@ -37,7 +37,7 @@ const grupoSchema = z.object({
 });
 
 const respostaSchema = z.object({
-  refeicoes: z.array(grupoSchema).max(10).optional(),
+  refeicoes: z.array(grupoSchema).max(100).optional(),
   alimentos: z.array(alimentoSchema).max(40).optional(),
 });
 

@@ -87,6 +87,11 @@ describe('parsearGrupos', () => {
     expect(grupos[1]?.alimentos[0]?.nome).toBe('arroz');
   });
 
+  it('aceita 11 grupos sem rejeitar a resposta', () => {
+    const grupos = Array.from({ length: 11 }, () => ({ refeicao: null, alimentos: [ovo] }));
+    expect(parsearGrupos(JSON.stringify({ refeicoes: grupos }))).toHaveLength(11);
+  });
+
   it('formato antigo vira um grupo sem refeição', () => {
     expect(parsearGrupos(JSON.stringify({ alimentos: [arroz] }))).toEqual([
       { refeicao: null, alimentos: [arroz] },
