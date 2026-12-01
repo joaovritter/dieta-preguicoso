@@ -217,19 +217,33 @@ export async function listarAtividadesNoIntervalo(
   return linhas.map(paraAtividade);
 }
 
-/** Mídias fora da janela de retenção, para o job de limpeza. */
-export async function midiasAntigasAtividades(antesDe: Date): Promise<string[]> {
+/** Entrada do usuário que usa essa mídia, com suas atividades (retry idempotente do confirmar). */
+export async function buscarEntradaPorMidia(
+  userId: string,
+  midiaUrl: string,
+): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] } | null> {
+  const e = await consultarUm<LinhaEntrada>(
+    `SELECT ${COLUNAS_ENTRADA} FROM entradas_atividade
+     WHERE user_id = $1 AND midia_url = $2 ORDER BY criado_em LIMIT 1`,
+    [userId, midiaUrl],
+  );
+  if (!e) return null;
+  const linhas = await consultar<LinhaAtividade>(
+    `SELECT ${COLUNAS} FROM atividades WHERE entrada_id = $1 AND user_id = $2 ORDER BY realizada_em, id`,
+    [e.id, userId],
+  );
+  return { entrada: paraEntrada(e), atividades: linhas.map(paraAtividade) };
+}
+
+/** Mesmo contrato de `expirarMidiasAntigas` dos registros. */
+export async function expirarMidiasAntigasAtividades(antesDe: Date): Promise<string[]> {
   const linhas = await consultar<{ midia_url: string }>(
-    `SELECT midia_url FROM entradas_atividade
-     WHERE midia_url IS NOT NULL AND criado_em < $1`,
+    `UPDATE entradas_atividade e SET midia_url = NULL
+     FROM (SELECT id, midia_url FROM entradas_atividade
+           WHERE midia_url IS NOT NULL AND criado_em < $1 FOR UPDATE) v
+     WHERE e.id = v.id
+     RETURNING v.midia_url`,
     [antesDe],
   );
   return linhas.map((l) => l.midia_url);
-}
-
-export async function limparMidiasAntigasAtividades(antesDe: Date): Promise<void> {
-  await consultar(
-    'UPDATE entradas_atividade SET midia_url = NULL WHERE midia_url IS NOT NULL AND criado_em < $1',
-    [antesDe],
-  );
 }

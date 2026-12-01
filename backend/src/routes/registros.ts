@@ -15,13 +15,14 @@ import {
   type Perfil,
 } from '../domain/tipos.js';
 import { AppError } from '../lib/erros.js';
-import { uploadAudio, uploadImagem, urlDaMidia, caminhoDaMidia } from '../lib/uploads.js';
+import { uploadAudio, uploadImagem, urlDaMidia, caminhoDaMidia, midiaExiste } from '../lib/uploads.js';
 import { perfilDe } from '../middleware/autenticar.js';
 import { limiteTaxa, porUsuario } from '../middleware/limiteTaxa.js';
 import {
   apagarRegistro,
   atualizarRegistro,
   buscarRegistro,
+  buscarRegistroPorMidia,
   criarRegistro,
   listarNoIntervalo,
 } from '../repos/registros.js';
@@ -207,8 +208,16 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
 
     // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
     // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
-    if (dados.midia_url && (await midiaJaReferenciada(dados.midia_url))) {
-      throw new AppError('VALIDACAO', 'midia_url inválida');
+    // Retry de um confirmar cuja resposta se perdeu: a mídia já é de um registro dele, devolve esse.
+    if (dados.midia_url) {
+      const existente = await buscarRegistroPorMidia(perfil.id, dados.midia_url);
+      if (existente) {
+        res.status(200).json(existente);
+        return;
+      }
+      if ((await midiaJaReferenciada(dados.midia_url)) || !(await midiaExiste(dados.midia_url))) {
+        throw new AppError('VALIDACAO', 'midia_url inválida');
+      }
     }
 
     let refeicaoId = dados.refeicao_id;

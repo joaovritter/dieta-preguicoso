@@ -151,21 +151,29 @@ export async function apagarRegistro(userId: string, id: string): Promise<boolea
   return linhas.length > 0;
 }
 
-/** Mídias fora da janela de retenção, para o job de limpeza. */
-export async function midiasAntigas(antesDe: Date): Promise<string[]> {
+/** Registro do usuário que usa essa mídia (retry idempotente do confirmar). */
+export async function buscarRegistroPorMidia(userId: string, midiaUrl: string): Promise<Registro | null> {
+  const linha = await consultarUm<LinhaRegistro>(
+    `SELECT ${COLUNAS} ${DE} WHERE r.user_id = $1 AND r.midia_url = $2 ORDER BY r.criado_em LIMIT 1`,
+    [userId, midiaUrl],
+  );
+  return linha ? paraRegistro(linha) : null;
+}
+
+/**
+ * Zera a mídia das linhas fora da janela de retenção e devolve as URLs que tinham,
+ * num só statement: nada se perde entre ler e zerar. O chamador apaga os arquivos.
+ */
+export async function expirarMidiasAntigas(antesDe: Date): Promise<string[]> {
   const linhas = await consultar<{ midia_url: string }>(
-    `SELECT midia_url FROM registros_alimentares
-     WHERE midia_url IS NOT NULL AND criado_em < $1`,
+    `UPDATE registros_alimentares r SET midia_url = NULL
+     FROM (SELECT id, midia_url FROM registros_alimentares
+           WHERE midia_url IS NOT NULL AND criado_em < $1 FOR UPDATE) v
+     WHERE r.id = v.id
+     RETURNING v.midia_url`,
     [antesDe],
   );
   return linhas.map((l) => l.midia_url);
-}
-
-export async function limparMidiasAntigas(antesDe: Date): Promise<void> {
-  await consultar(
-    'UPDATE registros_alimentares SET midia_url = NULL WHERE midia_url IS NOT NULL AND criado_em < $1',
-    [antesDe],
-  );
 }
 
 interface LinhaPost extends LinhaRegistro {
