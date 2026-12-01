@@ -209,7 +209,7 @@ export const api = {
     }),
 
   confirmar: (entrada: EntradaConfirmacao) =>
-    requisitar<Registro>('/registros/confirmar', { method: 'POST', corpo: entrada }),
+    requisitar<{ registros: Registro[] }>('/registros/confirmar', { method: 'POST', corpo: entrada }),
 
   atualizarRegistro: (id: string, dados: { refeicao_id?: string; alimentos?: Alimento[] }) =>
     requisitar<Registro>(`/registros/${id}`, { method: 'PATCH', corpo: dados }),

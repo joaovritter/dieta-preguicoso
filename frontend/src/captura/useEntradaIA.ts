@@ -3,7 +3,7 @@ import { api } from '../lib/api';
 import type { EntradaConfirmacao, Interpretacao } from '../lib/types';
 import { useFluxoIA } from './useFluxoIA';
 
-const foiGravadoComida = (resultado: Interpretacao) => resultado.registro !== undefined;
+const foiGravadoComida = (resultado: Interpretacao) => (resultado.registros?.length ?? 0) > 0;
 
 interface Entrada {
   interpretacao: Interpretacao | null;
@@ -20,7 +20,7 @@ interface Entrada {
 
 /**
  * Fluxo das três entradas. Quando o perfil está em modo preguiçoso a API já devolve
- * `registro` gravado — nesse caso pulamos a confirmação e só avisamos quem chamou.
+ * `registros` gravados — nesse caso pulamos a confirmação e só avisamos quem chamou.
  */
 export function useEntradaIA(aoGravar: () => Promise<void>, aoFalhar: (erro: unknown) => void): Entrada {
   const { pendente, textoCarregando, executar, abrir, fechar } = useFluxoIA<Interpretacao, { daSalva: boolean }>({
@@ -31,13 +31,13 @@ export function useEntradaIA(aoGravar: () => Promise<void>, aoFalhar: (erro: unk
 
   const confirmar = useCallback(
     async (entrada: EntradaConfirmacao, salvar = false) => {
-      const registro = await api.confirmar({ ...entrada, criado_em: entrada.criado_em ?? pendente?.criadoEm });
+      const { registros } = await api.confirmar({ ...entrada, criado_em: entrada.criado_em ?? pendente?.criadoEm });
       fechar();
       await aoGravar();
       if (!salvar) return;
-      // O registro já existe: falhar aqui só avisa, não desfaz nem trava a confirmação.
+      // Os registros já existem: falhar aqui só avisa, não desfaz nem trava a confirmação.
       try {
-        await api.salvarRefeicao(registro.id);
+        for (const registro of registros) await api.salvarRefeicao(registro.id);
       } catch {
         aoFalhar(new Error('registro criado, mas não deu para salvar a refeição'));
       }

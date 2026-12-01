@@ -43,8 +43,6 @@ export function interpretacaoDeSalva(
     tipo_entrada: 'texto',
     descricao_bruta: listaDeAlimentos(alimentos),
     midia_url: null,
-    refeicao_sugerida: refeicao,
-    alimentos,
-    totais: somarAlimentos(alimentos),
+    grupos: [{ refeicao_sugerida: refeicao, alimentos, totais: somarAlimentos(alimentos) }],
   };
 }
