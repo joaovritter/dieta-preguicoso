@@ -8,4 +8,4 @@ CREATE INDEX idx_historico_peso_user ON historico_peso (user_id, registrado_em D
 
 -- semente: um ponto por usuário com peso preenchido, com o peso atual
 INSERT INTO historico_peso (user_id, peso_kg, registrado_em)
-SELECT id, peso_kg, created_at FROM users WHERE peso_kg IS NOT NULL;
+SELECT id, peso_kg, created_at FROM users WHERE peso_kg IS NOT NULL AND peso_kg BETWEEN 20 AND 400;

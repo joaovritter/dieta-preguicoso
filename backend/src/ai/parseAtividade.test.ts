@@ -16,6 +16,9 @@ describe('parsearAtividades', () => {
     const [a] = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","duracao_min":"30 min","kcal_aparelho":"312 kcal"}]}');
     expect(a).toMatchObject({ duracao_min: 30, kcal_aparelho: 312 });
   });
+  it('slug da IA em maiúsculas é normalizado', () => {
+    expect(parsearAtividades('{"atividades":[{"tipo":" Corrida ","nome":"x","duracao_min":30}]}')[0]?.tipo).toBe('corrida');
+  });
   it('slug desconhecido vira exercicio_generico', () => {
     expect(parsearAtividades('{"atividades":[{"tipo":"quidditch","nome":"Quidditch","duracao_min":40}]}')[0].tipo).toBe('exercicio_generico');
   });

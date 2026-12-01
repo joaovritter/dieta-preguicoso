@@ -80,7 +80,7 @@ rotasMe.put('/', async (req, res, next) => {
     aplicarMetas(atual, campos);
 
     // Peso alterado grava um ponto no histórico (junto com users.peso_kg, num statement só).
-    if (typeof campos.peso_kg === 'number' && campos.peso_kg !== atual.peso_kg) {
+    if (typeof campos.peso_kg === 'number' && Math.round(campos.peso_kg * 100) / 100 !== (atual.peso_kg === null ? null : Math.round(atual.peso_kg * 100) / 100)) {
       await registrarPesagem(atual.id, campos.peso_kg);
       delete campos.peso_kg;
     }

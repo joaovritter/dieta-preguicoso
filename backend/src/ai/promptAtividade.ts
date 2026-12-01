@@ -12,7 +12,7 @@ Regras:
 - Um item por atividade distinta.
 - "tipo" é um destes valores, exatamente: ${SLUGS_ATIVIDADE.join(', ')}. Se nenhum servir, use "exercicio_generico".
 - "nome" é um nome curto em português.
-- "duracao_min" é a duração em minutos (número inteiro).
+- "duracao_min" é a duração em minutos inteiros; senão null.
 - "esforco" é de 0 a 10, só se a pessoa disser como foi o esforço (leve, moderado, pesado, "foi puxado"); senão null.
 - "fc_media" é a frequência cardíaca média em bpm, só se aparecer; senão null.
 - "distancia_km" é a distância em km, só se aparecer; senão null.

@@ -17,6 +17,7 @@ import {
   atualizarAtividade,
   buscarAtividade,
   criarEntradaComAtividades,
+  midiaJaReferenciada,
   type NovaAtividade,
 } from '../repos/atividades.js';
 
@@ -215,7 +216,7 @@ rotasAtividades.post('/previa', async (req, res, next) => {
 const confirmarSchema = z.object({
   tipo_entrada: z.enum(TIPOS_ENTRADA),
   descricao_bruta: z.string().max(4000).default(''),
-  // Só aceita mídia nossa: um caminho qualquer vindo do cliente seria apagado do disco depois.
+  // Garante só o formato `/uploads/<nome>`; que o arquivo não seja de outra linha é checado na rota.
   midia_url: z
     .string()
     .max(500)
@@ -231,6 +232,12 @@ rotasAtividades.post('/confirmar', async (req, res, next) => {
     const dados = confirmarSchema.parse(req.body);
     const realizadaEm = lerRealizadaEm(dados);
     const corpo = corpoDe(perfil);
+
+    // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
+    // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
+    if (dados.midia_url && (await midiaJaReferenciada(dados.midia_url))) {
+      throw new AppError('VALIDACAO', 'midia_url inválida');
+    }
 
     const gravado = await criarEntradaComAtividades(
       perfil.id,
@@ -302,7 +309,7 @@ rotasAtividades.delete('/:id', async (req, res, next) => {
     const { apagou, midiaOrfa } = await apagarAtividade(perfilDe(req).id, id);
     if (!apagou) throw new AppError('NAO_ENCONTRADO', 'atividade não encontrada');
 
-    if (midiaOrfa) {
+    if (midiaOrfa && !(await midiaJaReferenciada(midiaOrfa))) {
       const caminho = caminhoDaMidia(midiaOrfa);
       if (caminho) await unlink(caminho).catch(() => undefined);
     }

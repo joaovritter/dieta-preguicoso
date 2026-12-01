@@ -36,11 +36,11 @@ export async function transacao<T>(fn: (c: pg.PoolClient) => Promise<T>): Promis
     await c.query('BEGIN');
     const r = await fn(c);
     await c.query('COMMIT');
+    c.release();
     return r;
   } catch (e) {
-    await c.query('ROLLBACK');
+    await c.query('ROLLBACK').catch(() => undefined);
+    c.release(e instanceof Error ? e : new Error(String(e)));
     throw e;
-  } finally {
-    c.release();
   }
 }

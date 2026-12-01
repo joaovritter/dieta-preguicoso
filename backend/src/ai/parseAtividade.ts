@@ -38,7 +38,7 @@ function naFaixa(v: unknown, min: number, max: number, inteiro: boolean, exclusi
 function lerAtividade(item: unknown): AtividadeLida | null {
   if (typeof item !== 'object' || item === null) return null;
   const o = item as Record<string, unknown>;
-  const tipo = slugOuGenerico(typeof o.tipo === 'string' ? o.tipo.trim() : '');
+  const tipo = slugOuGenerico(typeof o.tipo === 'string' ? o.tipo.trim().toLowerCase() : '');
   const nome = typeof o.nome === 'string' ? o.nome.trim().slice(0, 120) : '';
   return {
     tipo,
