@@ -101,3 +101,24 @@ export function lerNumero(texto: string): number | null {
   const n = Number(texto.replace(',', '.'));
   return texto.trim() === '' || !Number.isFinite(n) ? null : n;
 }
+
+export const CAMPOS_NUMERICOS = ['duracao_min', 'esforco', 'fc_media', 'distancia_km'] as const;
+export type CampoNumerico = (typeof CAMPOS_NUMERICOS)[number];
+/** Texto digitado de cada campo numérico (mantém "5," enquanto a pessoa digita). */
+export type Rascunho = Record<CampoNumerico, string>;
+
+export function rascunhoDe(l: AtividadeLida): Rascunho {
+  const t = (n: number | null) => (n === null ? '' : String(n));
+  return { duracao_min: t(l.duracao_min), esforco: t(l.esforco), fc_media: t(l.fc_media), distancia_km: t(l.distancia_km) };
+}
+
+/** Converte o rascunho em números só na hora de montar prévia/confirmação. */
+export function aplicarRascunho(l: AtividadeLida, r: Rascunho): AtividadeLida {
+  return {
+    ...l,
+    duracao_min: lerNumero(r.duracao_min),
+    esforco: lerNumero(r.esforco),
+    fc_media: lerNumero(r.fc_media),
+    distancia_km: lerNumero(r.distancia_km),
+  };
+}

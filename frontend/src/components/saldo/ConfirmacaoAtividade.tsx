@@ -17,10 +17,14 @@ import {
   duracaoValida,
   lerNumero,
   linhaVazia,
+  aplicarRascunho,
   montarConfirmacao,
   montarPrevia,
   nomeDoTipo,
   podeConfirmar,
+  rascunhoDe,
+  type Rascunho,
+  type CampoNumerico,
 } from './atividadeForm';
 
 interface Props {
@@ -34,6 +38,7 @@ const ATRASO_PREVIA_MS = 400;
 interface Linha extends AtividadeLida {
   chave: number;
   kcal: number | null;
+  texto: Rascunho;
 }
 
 const ORIGEM = { foto: 'print', audio: 'áudio', texto: 'texto' } as const;
@@ -47,19 +52,20 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
   const reduzir = useReducedMotion() ?? false;
   const proxima = useRef(0);
   const [linhas, setLinhas] = useState<Linha[]>(() =>
-    interpretacao.atividades.map(({ kcal, metodo_calculo: _metodo, ...lida }) => ({ ...lida, chave: proxima.current++, kcal })),
+    interpretacao.atividades.map(({ kcal, metodo_calculo: _metodo, ...lida }) => ({ ...lida, chave: proxima.current++, kcal, texto: rascunhoDe(lida) })),
   );
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   // Cada edição recalcula a prévia depois de 400 ms parado; só linhas com duração entram.
+  const lidas = linhas.map(({ chave: _c, kcal: _k, texto, ...lida }) => aplicarRascunho(lida, texto));
   const primeira = useRef(true);
   useEffect(() => {
     if (primeira.current) {
       primeira.current = false;
       return;
     }
-    const { indices, atividades } = montarPrevia(linhas);
+    const { indices, atividades } = montarPrevia(lidas);
     if (atividades.length === 0) {
       setLinhas((atual) => atual.map((l) => (l.kcal === null ? l : { ...l, kcal: null })));
       return;
@@ -87,10 +93,14 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       window.clearTimeout(id);
     };
     // Só reage a campos editáveis; `kcal` volta da própria prévia e não pode disparar outra.
-  }, [JSON.stringify(linhas.map(({ kcal: _k, ...resto }) => resto))]);
+  }, [JSON.stringify(lidas)]);
 
   function editar(chave: number, campos: Partial<AtividadeLida>) {
     setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, ...campos } : l)));
+  }
+
+  function editarNumero(chave: number, campo: CampoNumerico, valor: string) {
+    setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, texto: { ...l.texto, [campo]: valor } } : l)));
   }
 
   function trocarTipo(l: Linha, tipo: string) {
@@ -99,11 +109,11 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
     editar(l.chave, { tipo, nome });
   }
 
-  const pronta = podeConfirmar(linhas);
+  const pronta = podeConfirmar(lidas);
   const total = linhas.reduce((soma, l) => soma + (l.kcal ?? 0), 0);
 
   async function confirmar() {
-    const atividades = montarConfirmacao(linhas);
+    const atividades = montarConfirmacao(lidas);
     if (atividades === null) return;
     setSalvando(true);
     setErro(null);
@@ -156,7 +166,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', minHeight: 0 }}>
         <AnimatePresence initial={false}>
           {linhas.map((l) => {
-            const semDuracao = !duracaoValida(l.duracao_min);
+            const semDuracao = !duracaoValida(lerNumero(l.texto.duracao_min));
             return (
               <Box
                 key={l.chave}
@@ -215,32 +225,32 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     required
                     error={semDuracao}
                     helperText={semDuracao ? 'informe a duração' : undefined}
-                    value={l.duracao_min ?? ''}
-                    onChange={(e) => editar(l.chave, { duracao_min: lerNumero(e.target.value) })}
+                    value={l.texto.duracao_min}
+                    onChange={(e) => editarNumero(l.chave, 'duracao_min', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
                     sx={campo}
                   />
                   <TextField
                     size="small"
                     label="esforço (0–10)"
-                    value={l.esforco ?? ''}
-                    onChange={(e) => editar(l.chave, { esforco: lerNumero(e.target.value) })}
+                    value={l.texto.esforco}
+                    onChange={(e) => editarNumero(l.chave, 'esforco', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
                     sx={campo}
                   />
                   <TextField
                     size="small"
                     label="FC média (bpm)"
-                    value={l.fc_media ?? ''}
-                    onChange={(e) => editar(l.chave, { fc_media: lerNumero(e.target.value) })}
+                    value={l.texto.fc_media}
+                    onChange={(e) => editarNumero(l.chave, 'fc_media', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
                     sx={campo}
                   />
                   <TextField
                     size="small"
                     label="distância (km)"
-                    value={l.distancia_km ?? ''}
-                    onChange={(e) => editar(l.chave, { distancia_km: lerNumero(e.target.value) })}
+                    value={l.texto.distancia_km}
+                    onChange={(e) => editarNumero(l.chave, 'distancia_km', e.target.value)}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
                     sx={campo}
                   />
@@ -257,7 +267,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
         </AnimatePresence>
 
         <ButtonBase
-          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null }])}
+          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, texto: rascunhoDe(linhaVazia()) }])}
           sx={{
             minHeight: 44,
             border: '1.4px dashed',

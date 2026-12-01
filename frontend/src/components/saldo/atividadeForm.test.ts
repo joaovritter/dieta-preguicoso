@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linhaVazia, lerNumero, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
+import { aplicarRascunho, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
 
 const corrida = { ...linhaVazia(), tipo: 'corrida', nome: 'corrida', duracao_min: 30, kcal_aparelho: 300, kcal_aparelho_ativas: true };
 
@@ -38,5 +38,18 @@ describe('atividadeForm', () => {
     expect(lerNumero('5,5')).toBe(5.5);
     expect(lerNumero('')).toBeNull();
     expect(lerNumero('abc')).toBeNull();
+  });
+
+  it('rascunho intermediário "5," é mantido como texto e só vira número no payload', () => {
+    const base = { ...corrida, duracao_min: 30 };
+    const r = { ...rascunhoDe(base), distancia_km: '5,' };
+    expect(r.distancia_km).toBe('5,');
+    expect(paraEntrada(aplicarRascunho(base, r))?.distancia_km).toBe(5);
+    expect(paraEntrada(aplicarRascunho(base, { ...r, distancia_km: '5,2' }))?.distancia_km).toBe(5.2);
+  });
+
+  it('rascunho vazio de duração deixa a linha inválida', () => {
+    const r = { ...rascunhoDe(corrida), duracao_min: '' };
+    expect(podeConfirmar([aplicarRascunho(corrida, r)])).toBe(false);
   });
 });
