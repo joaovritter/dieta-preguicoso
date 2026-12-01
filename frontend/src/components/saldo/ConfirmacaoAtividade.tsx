@@ -22,7 +22,7 @@ import {
   montarConfirmacao,
   montarPrevia,
   nomeDoTipo,
-  paraEntrada,
+  paraPrevia,
   rascunhoDe,
   type Rascunho,
   type CampoNumerico,
@@ -49,8 +49,8 @@ interface Linha extends AtividadeLida {
   tocados: CampoNumerico[];
 }
 
-/** Chave da linha para a kcal: o nome não entra no cálculo. NaN (texto ilegível) vira texto para não sumir no JSON. */
-const chaveDa = (lida: AtividadeLida) => JSON.stringify({ ...lida, nome: '' }, (_k, v: unknown) => (typeof v === 'number' && Number.isNaN(v) ? 'NaN' : v));
+/** Chave da linha para a kcal: nome e distância não entram no cálculo. NaN (texto ilegível) vira texto para não sumir no JSON. */
+const chaveDa = (lida: AtividadeLida) => JSON.stringify({ ...lida, nome: '', distancia_km: null }, (_k, v: unknown) => (typeof v === 'number' && Number.isNaN(v) ? 'NaN' : v));
 
 const ORIGEM = { foto: 'print', audio: 'áudio', texto: 'texto' } as const;
 
@@ -115,7 +115,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       window.clearTimeout(id);
     };
     // Só reage a campos editáveis; `kcal` volta da própria prévia e não pode disparar outra.
-  }, [JSON.stringify(lidas, (_k, v: unknown) => (typeof v === 'number' && Number.isNaN(v) ? 'NaN' : v))]);
+  }, [chaves.join('|')]);
 
   function editar(chave: number, campos: Partial<AtividadeLida>) {
     setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, ...campos } : l)));
@@ -137,7 +137,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
 
   // Linha inválida ou editada depois do último cálculo (prévia pendente ou falha) mostra "—" e fica fora do total, haja erro visível ou não.
   const visiveis = linhas.map((l) => errosVisiveis(l.texto, l.tocados, tentou));
-  const kcalDe = (i: number) => (paraEntrada(lidas[i]) === null || linhas[i].calculadaPara !== chaves[i] ? null : linhas[i].kcal);
+  const kcalDe = (i: number) => (paraPrevia(lidas[i]) === null || linhas[i].calculadaPara !== chaves[i] ? null : linhas[i].kcal);
   const total = linhas.reduce((soma, _l, i) => soma + (kcalDe(i) ?? 0), 0);
 
   async function confirmar() {

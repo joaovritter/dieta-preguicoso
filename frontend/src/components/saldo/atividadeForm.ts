@@ -83,12 +83,21 @@ export function paraEntrada(l: AtividadeLida): AtividadeEntrada | null {
   };
 }
 
+/**
+ * Entrada para a prévia: como `paraEntrada`, mas distância inválida vai como null (ela não entra na kcal;
+ * o backend valida a faixa). Confirmar continua exigindo tudo válido (`paraEntrada`).
+ */
+export function paraPrevia(l: AtividadeLida): AtividadeEntrada | null {
+  const dist = l.distancia_km;
+  return paraEntrada(dist !== null && !FAIXAS.distancia_km.valido(dist) ? { ...l, distancia_km: null } : l);
+}
+
 /** Só as linhas com duração, guardando o índice de origem para devolver o kcal à linha certa. */
 export function montarPrevia(linhas: AtividadeLida[]): { indices: number[]; atividades: AtividadeEntrada[] } {
   const indices: number[] = [];
   const atividades: AtividadeEntrada[] = [];
   linhas.forEach((l, i) => {
-    const entrada = paraEntrada(l);
+    const entrada = paraPrevia(l);
     if (entrada === null) return;
     indices.push(i);
     atividades.push(entrada);
@@ -107,9 +116,15 @@ export function montarConfirmacao(linhas: AtividadeLida[]): AtividadeEntrada[] |
   return linhas.map((l) => paraEntrada(l) as AtividadeEntrada);
 }
 
-/** Texto digitado → número (ou null se vazio/inválido). Só decimal simples: "0x64" e "1e2" não valem. */
+/** "1.200": ponto com exatamente 3 dígitos, sem vírgula — em pt-BR parece milhar, então não é aceito. */
+export function ambiguoComPonto(texto: string): boolean {
+  return /^\d+\.\d{3}$/.test(texto.trim());
+}
+
+/** Texto digitado → número (ou null se vazio/inválido). Só decimal simples: "0x64", "1e2" e "1.200" não valem. */
 export function lerNumero(texto: string): number | null {
   const t = texto.trim();
+  if (ambiguoComPonto(t)) return null;
   if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return null;
   const n = Number(t.replace(',', '.'));
   return Number.isFinite(n) ? n : null;
@@ -151,7 +166,7 @@ export function errosDoRascunho(r: Rascunho): Partial<Record<CampoNumerico, stri
   for (const c of CAMPOS_NUMERICOS) {
     const n = lerCampo(r[c]);
     if (n === null) continue;
-    if (Number.isNaN(n)) erros[c] = 'só números';
+    if (Number.isNaN(n)) erros[c] = ambiguoComPonto(r[c]) ? 'use vírgula para decimais (ex.: 1,5)' : 'só números';
     else if (!FAIXAS[c].valido(n)) erros[c] = FAIXAS[c].texto;
   }
   return erros;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarRascunho, camposForaDaFaixa, errosDoRascunho, errosVisiveis, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
+import { aplicarRascunho, camposForaDaFaixa, errosDoRascunho, errosVisiveis, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, paraPrevia, podeConfirmar } from './atividadeForm';
 
 const corrida = { ...linhaVazia(), tipo: 'corrida', nome: 'corrida', duracao_min: 30, kcal_aparelho: 300, kcal_aparelho_ativas: true };
 
@@ -40,7 +40,8 @@ describe('atividadeForm', () => {
       expect(paraEntrada(l)).toBeNull();
       expect(podeConfirmar([l])).toBe(false);
       expect(montarConfirmacao([l])).toBeNull();
-      expect(montarPrevia([l]).atividades).toHaveLength(0);
+      // distância inválida não tira a linha da prévia (vai null); os demais campos sim
+      expect(montarPrevia([l]).atividades).toHaveLength('distancia_km' in parcial ? 1 : 0);
     }
     expect(paraEntrada({ ...corrida, esforco: 0, fc_media: 40, distancia_km: 0.5 })).not.toBeNull();
   });
@@ -99,6 +100,27 @@ describe('atividadeForm', () => {
     expect(errosDoRascunho({ ...r, distancia_km: '1e2' })).toEqual({ distancia_km: 'só números' });
     expect(errosDoRascunho({ ...r, distancia_km: '0,001' })).toEqual({ distancia_km: 'de 0,01 a 9999,99' });
     expect(errosDoRascunho({ ...r, distancia_km: '0,01' })).toEqual({});
+  });
+
+  it('ponto com 3 dígitos é ambíguo; os demais decimais seguem válidos', () => {
+    for (const t of ['1.200', '1.500', ' 2.000 ']) expect(lerNumero(t)).toBeNull();
+    expect(lerNumero('1.5')).toBe(1.5);
+    expect(lerNumero('1,5')).toBe(1.5);
+    expect(lerNumero('1,200')).toBe(1.2);
+    expect(lerNumero('1.2345')).toBe(1.2345);
+    const r = { ...rascunhoDe(linhaVazia()), duracao_min: '30' };
+    expect(errosDoRascunho({ ...r, distancia_km: '1.200' })).toEqual({ distancia_km: 'use vírgula para decimais (ex.: 1,5)' });
+    expect(errosDoRascunho({ ...r, distancia_km: '1.2x' })).toEqual({ distancia_km: 'só números' });
+  });
+
+  it('prévia ignora distância inválida (vai null) mas confirmar não', () => {
+    const ruim = { ...corrida, distancia_km: NaN };
+    expect(paraEntrada(ruim)).toBeNull();
+    expect(paraPrevia(ruim)).toMatchObject({ distancia_km: null, duracao_min: 30 });
+    expect(paraPrevia({ ...corrida, distancia_km: 5 })).toMatchObject({ distancia_km: 5 });
+    expect(paraPrevia({ ...corrida, fc_media: 300 })).toBeNull();
+    expect(montarPrevia([ruim]).indices).toEqual([0]);
+    expect(podeConfirmar([ruim])).toBe(false);
   });
 
   it('duração fracionária ou acima de 1440 é inválida', () => {
