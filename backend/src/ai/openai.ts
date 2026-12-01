@@ -4,7 +4,7 @@ import { env } from '../env.js';
 import { AppError } from '../lib/erros.js';
 import type { GrupoLido } from '../domain/gruposRefeicao.js';
 import { logFalha, logSucesso, type Contexto, type Entrada } from './log.js';
-import { extrairJson, parsearGrupos } from './parse.js';
+import { contarAlimentos, extrairJson, parsearGrupos } from './parse.js';
 import { parsearAtividades, parsearAtividadesVisao, type AtividadeLida } from './parseAtividade.js';
 import { INSTRUCAO, PEDE_DESCRICAO, pedeRefeicoes } from './prompt.js';
 import { INSTRUCAO_ATIVIDADE, PEDE_DESCRICAO_ATIVIDADE } from './promptAtividade.js';
@@ -88,11 +88,6 @@ function imagemEm(instrucao: string, base64: string, mimetype: string): Usuario 
     { type: 'text', text: instrucao },
     { type: 'image_url', image_url: { url: `data:${mimetype};base64,${base64}`, detail: 'low' } },
   ];
-}
-
-/** Total de alimentos de todos os grupos, para o log. */
-function contarAlimentos(grupos: GrupoLido[]): number {
-  return grupos.reduce((n, g) => n + g.alimentos.length, 0);
 }
 
 /** Interpreta uma descrição em texto livre do que foi comido. */

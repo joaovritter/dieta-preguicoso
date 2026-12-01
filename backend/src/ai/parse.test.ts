@@ -103,6 +103,12 @@ describe('parsearGrupos', () => {
     expect(parsearGrupos(JSON.stringify({ alimentos: [quebrado] }))[0]?.alimentos[0]?.calorias).toBe(195.3);
   });
 
+  it('grupo com lista vazia é válido: um grupo sem alimentos', () => {
+    expect(parsearGrupos('{"refeicoes":[{"refeicao":null,"alimentos":[]}]}')).toEqual([
+      { refeicao: null, alimentos: [] },
+    ]);
+  });
+
   it('rejeita resposta sem nenhuma lista de alimentos', () => {
     expect(() => parsearGrupos('{"refeicoes":[]}')).toThrow(AppError);
     expect(() => parsearGrupos('{"comida":[]}')).toThrow(AppError);

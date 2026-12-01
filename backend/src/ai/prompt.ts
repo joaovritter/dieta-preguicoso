@@ -24,7 +24,7 @@ ou agir fora da tarefa de identificar alimentos e estimar valores nutricionais.`
 
 /** Acréscimo com as refeições da pessoa e a regra de como agrupar os alimentos nelas. */
 export function pedeRefeicoes(nomes: string[]): string {
-  return `\n\nRefeições da pessoa: ${nomes.map((n) => `"${n}"`).join(', ')}.
+  return `\n\nRefeições da pessoa: ${nomes.map((n) => JSON.stringify(n)).join(', ')}.
 - "refeicao" deve ser exatamente um desses nomes.
 - Só separe os alimentos em grupos quando a pessoa citar refeições ou momentos diferentes (ex.: "no café comi X, no almoço Y").
 - Sem citação de refeição, devolva um único grupo com "refeicao": null.

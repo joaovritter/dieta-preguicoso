@@ -5,6 +5,7 @@ import { ia } from '../ai/index.js';
 import { alimentoEntradaSchema } from '../ai/parse.js';
 import { gravarSePreguicoso } from '../domain/modoPreguicoso.js';
 import { somarTotais } from '../domain/nutricao.js';
+import { detectarRefeicao } from '../domain/refeicao.js';
 import { horarioDaRefeicao, montarGrupos, type GrupoLido } from '../domain/gruposRefeicao.js';
 import { criadoEmValido } from '../domain/retroativo.js';
 import { intervaloDoDia, dataLocal } from '../domain/tempo.js';
@@ -63,11 +64,16 @@ async function montarInterpretacao(
 ): Promise<Interpretacao> {
   const montados = montarGrupos(dados.grupos, refeicoes, base, perfil.timezone);
 
+  // Nada reconhecido: devolve um grupo vazio na refeição do horário, para a pessoa preencher à mão.
+  const exibidos = montados.length > 0
+    ? montados
+    : [{ refeicao: detectarRefeicao(base, perfil.timezone, refeicoes), alimentos: [] }];
+
   const interpretacao: Interpretacao = {
     tipo_entrada: dados.tipo_entrada,
     descricao_bruta: dados.descricao_bruta,
     midia_url: dados.midia_url,
-    grupos: montados.map((g) => ({
+    grupos: exibidos.map((g) => ({
       refeicao_sugerida: g.refeicao,
       alimentos: g.alimentos,
       totais: somarTotais(g.alimentos),
@@ -220,6 +226,7 @@ const confirmarSchema = z.object({
     )
     .min(1)
     .max(10)
+    .refine((gs) => new Set(gs.map((g) => g.refeicao_id)).size === gs.length, 'cada refeição só pode aparecer uma vez')
     .refine((gs) => gs.reduce((n, g) => n + g.alimentos.length, 0) <= 40, 'no máximo 40 alimentos no total'),
   criado_em: z.iso.datetime().optional(),
 });
@@ -229,10 +236,7 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
     const perfil = perfilDe(req);
     const dados = confirmarSchema.parse(req.body);
     const agora = new Date();
-    if (dados.criado_em !== undefined && !criadoEmValido(dados.criado_em, agora)) {
-      throw new AppError('VALIDACAO', 'não dá para registrar uma refeição no futuro');
-    }
-    const base = dados.criado_em ? new Date(dados.criado_em) : agora;
+    const base = lerCriadoEm(req.body);
 
     // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
     // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.

@@ -78,6 +78,11 @@ export function textoOpcional(bruto: string, chave: string): string {
   }
 }
 
+/** Total de alimentos de todos os grupos, para o log. */
+export function contarAlimentos(grupos: GrupoLido[]): number {
+  return grupos.reduce((n, g) => n + g.alimentos.length, 0);
+}
+
 function arredondarAlimento(a: z.infer<typeof alimentoSchema>): Alimento {
   return {
     nome: a.nome,

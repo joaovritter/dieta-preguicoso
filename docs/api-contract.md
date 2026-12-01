@@ -87,9 +87,9 @@ interface Interpretacao {
   tipo_entrada: TipoEntrada;
   descricao_bruta: string;
   midia_url: string | null;
-  /** Um grupo por refeição citada; sem citação, um grupo só, na refeição do horário. `[]` = nada reconhecido. */
+  /** Um grupo por refeição citada; sem citação, um grupo só, na refeição do horário. Sempre há pelo menos 1: nada reconhecido = um grupo com `alimentos: []` na refeição do horário. */
   grupos: GrupoInterpretado[];
-  /** Presente só quando o perfil tem modo_preguicoso=true e há grupos: um registro por grupo, já gravados. */
+  /** Presente só quando o perfil tem modo_preguicoso=true e há alimentos reconhecidos (grupo vazio não grava): um registro por grupo, já gravados. */
   registros?: Registro[];
 }
 
@@ -246,7 +246,7 @@ No modo preguiçoso os registros são gravados assim (numa transação) e voltam
 
 ### `POST /api/registros/confirmar`
 Body: `{ tipo_entrada, descricao_bruta, midia_url?, criado_em?, grupos: [{ refeicao_id: uuid, alimentos: Alimento[] (1..40) }] (1..10) }`,
-com no máximo 40 alimentos somando todos os grupos → `201 { registros: Registro[] }`, um por grupo,
+com no máximo 40 alimentos somando todos os grupos e cada `refeicao_id` no máximo uma vez (repetida → `400 VALIDACAO`) → `201 { registros: Registro[] }`, um por grupo,
 na ordem de `grupos`, gravados numa transação. O cliente não envia horário por grupo: ele sai da
 regra B (acima), com `base = criado_em ?? agora`. `criado_em` no futuro → `400 VALIDACAO`.
 `404 NAO_ENCONTRADO` se algum `refeicao_id` não for seu.
@@ -255,7 +255,7 @@ já referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto
 linha, p. ex. visto no feed) ou cujo arquivo não existe mais em disco → `400 VALIDACAO`. Todos os
 registros do lote compartilham a mesma `midia_url`. Exceção: se a mídia já é de registros do próprio
 usuário, reenviar o confirmar é idempotente e devolve esses registros com `200 { registros }`
-(retry quando a resposta se perdeu). Ao apagar um registro ou limpar mídias antigas, o
+(retry quando a resposta se perdeu); nesse retry os registros vêm ordenados por horário, não pela ordem de `grupos`. Ao apagar um registro ou limpar mídias antigas, o
 arquivo só sai do disco se nenhuma outra linha o referenciar.
 
 ### `PATCH /api/registros/:id`

@@ -3,7 +3,7 @@ import { env } from '../env.js';
 import { AppError } from '../lib/erros.js';
 import type { GrupoLido } from '../domain/gruposRefeicao.js';
 import { logFalha, logSucesso, type Contexto, type Entrada } from './log.js';
-import { extrairJson, parsearGrupos } from './parse.js';
+import { contarAlimentos, parsearGrupos } from './parse.js';
 import { parsearAtividades, parsearAtividadesAudio, parsearAtividadesVisao, type AtividadeLida } from './parseAtividade.js';
 import {
   INSTRUCAO_ATIVIDADE,
@@ -154,11 +154,6 @@ async function arquivoEmBase64(caminho: string, rotulo: string): Promise<string>
     throw new AppError('ARQUIVO_INVALIDO', `esse ${rotulo} é grande demais (o limite é 14 MB)`);
   }
   return dados.toString('base64');
-}
-
-/** Total de alimentos de todos os grupos, para o log. */
-function contarAlimentos(grupos: GrupoLido[]): number {
-  return grupos.reduce((n, g) => n + g.alimentos.length, 0);
 }
 
 function interpretarTexto(texto: string, refeicoes: string[]): Promise<GrupoLido[]> {
