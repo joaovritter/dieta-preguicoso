@@ -60,6 +60,16 @@ describe('camposAlterados', () => {
       expect(camposAlterados(base, f).invalido).toBe(true);
     }
   });
+  it('texto não numérico é inválido e não apaga o valor gravado', () => {
+    const comFc: Atividade = { ...base, fc_media: 150 };
+    for (const campo of ['fc_media', 'esforco', 'duracao_min'] as const) {
+      const f = formDe(comFc);
+      f.texto[campo] = '150bpm';
+      const r = camposAlterados(comFc, f);
+      expect(r.invalido).toBe(true);
+      expect(r.campos[campo]).toBeUndefined();
+    }
+  });
   it('nome vazio é inválido; troca de tipo entra', () => {
     const f = formDe(base);
     f.nome = '  ';

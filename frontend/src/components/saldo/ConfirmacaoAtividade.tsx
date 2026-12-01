@@ -16,13 +16,12 @@ import Interruptor from '../ui/Interruptor';
 import { textoDoMetodo } from './detalheAtividade';
 import {
   TIPOS_ATIVIDADE,
-  errosDoRascunho,
+  errosVisiveis,
   linhaVazia,
   aplicarRascunho,
   montarConfirmacao,
   montarPrevia,
   nomeDoTipo,
-  podeConfirmar,
   rascunhoDe,
   type Rascunho,
   type CampoNumerico,
@@ -43,6 +42,8 @@ interface Linha extends AtividadeLida {
   /** A IA leu kcal do aparelho: o campo fica visível mesmo se a pessoa apagar o número. */
   comAparelho: boolean;
   texto: Rascunho;
+  /** Campos que já perderam o foco: só neles o erro aparece. */
+  tocados: CampoNumerico[];
 }
 
 const ORIGEM = { foto: 'print', audio: 'áudio', texto: 'texto' } as const;
@@ -63,13 +64,15 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       metodo,
       comAparelho: lida.kcal_aparelho !== null,
       texto: rascunhoDe(lida),
+      tocados: [],
     })),
   );
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [tentou, setTentou] = useState(false);
 
   // Cada edição recalcula a prévia depois de 400 ms parado; só linhas com duração entram.
-  const lidas = linhas.map(({ chave: _c, kcal: _k, metodo: _m, comAparelho: _a, texto, ...lida }) => aplicarRascunho(lida, texto));
+  const lidas = linhas.map(({ chave: _c, kcal: _k, metodo: _m, comAparelho: _a, tocados: _t, texto, ...lida }) => aplicarRascunho(lida, texto));
   const primeira = useRef(true);
   useEffect(() => {
     if (primeira.current) {
@@ -77,10 +80,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       return;
     }
     const { indices, atividades } = montarPrevia(lidas);
-    if (atividades.length === 0) {
-      setLinhas((atual) => atual.map((l) => (l.kcal === null && l.metodo === null ? l : { ...l, kcal: null, metodo: null })));
-      return;
-    }
+    if (atividades.length === 0) return;
     let cancelado = false;
     const id = window.setTimeout(() => {
       api
@@ -90,8 +90,10 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
           setLinhas((atual) =>
             atual.map((l, i) => {
               const pos = indices.indexOf(i);
-              const kcal = pos === -1 ? null : (kcals[pos]?.kcal ?? null);
-              const metodo = pos === -1 ? null : (kcals[pos]?.metodo_calculo ?? null);
+              // Linha fora da prévia (inválida) guarda o último valor; a tela só o mostra se não houver erro visível.
+              if (pos === -1) return l;
+              const kcal = kcals[pos]?.kcal ?? null;
+              const metodo = kcals[pos]?.metodo_calculo ?? null;
               return kcal === l.kcal && metodo === l.metodo ? l : { ...l, kcal, metodo };
             }),
           );
@@ -105,10 +107,14 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
       window.clearTimeout(id);
     };
     // Só reage a campos editáveis; `kcal` volta da própria prévia e não pode disparar outra.
-  }, [JSON.stringify(lidas)]);
+  }, [JSON.stringify(lidas, (_k, v: unknown) => (typeof v === 'number' && Number.isNaN(v) ? 'NaN' : v))]);
 
   function editar(chave: number, campos: Partial<AtividadeLida>) {
     setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, ...campos } : l)));
+  }
+
+  function tocar(chave: number, campo: CampoNumerico) {
+    setLinhas((atual) => atual.map((l) => (l.chave === chave && !l.tocados.includes(campo) ? { ...l, tocados: [...l.tocados, campo] } : l)));
   }
 
   function editarNumero(chave: number, campo: CampoNumerico, valor: string) {
@@ -121,12 +127,17 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
     editar(l.chave, { tipo, nome });
   }
 
-  const pronta = podeConfirmar(lidas);
-  const total = linhas.reduce((soma, l) => soma + (l.kcal ?? 0), 0);
+  // Linha com erro visível mostra "—" e fica fora do total; sem erro visível, mantém o último valor calculado.
+  const visiveis = linhas.map((l) => errosVisiveis(l.texto, l.tocados, tentou));
+  const kcalDe = (i: number) => (Object.keys(visiveis[i]).length > 0 ? null : linhas[i].kcal);
+  const total = linhas.reduce((soma, _l, i) => soma + (kcalDe(i) ?? 0), 0);
 
   async function confirmar() {
     const atividades = montarConfirmacao(lidas);
-    if (atividades === null) return;
+    if (atividades === null) {
+      setTentou(true);
+      return;
+    }
     setSalvando(true);
     setErro(null);
     try {
@@ -177,8 +188,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', minHeight: 0 }}>
         <AnimatePresence initial={false}>
-          {linhas.map((l) => {
-            const erros = errosDoRascunho(l.texto);
+          {linhas.map((l, i) => {
+            const erros = visiveis[i];
             const comErro = Object.keys(erros).length > 0;
             return (
               <Box
@@ -240,6 +251,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     helperText={erros.duracao_min}
                     value={l.texto.duracao_min}
                     onChange={(e) => editarNumero(l.chave, 'duracao_min', e.target.value)}
+                    onBlur={() => tocar(l.chave, 'duracao_min')}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
                     sx={campo}
                   />
@@ -250,6 +262,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     helperText={erros.esforco}
                     value={l.texto.esforco}
                     onChange={(e) => editarNumero(l.chave, 'esforco', e.target.value)}
+                    onBlur={() => tocar(l.chave, 'esforco')}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
                     sx={campo}
                   />
@@ -260,6 +273,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     helperText={erros.fc_media}
                     value={l.texto.fc_media}
                     onChange={(e) => editarNumero(l.chave, 'fc_media', e.target.value)}
+                    onBlur={() => tocar(l.chave, 'fc_media')}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric' } }}
                     sx={campo}
                   />
@@ -270,6 +284,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                     helperText={erros.distancia_km}
                     value={l.texto.distancia_km}
                     onChange={(e) => editarNumero(l.chave, 'distancia_km', e.target.value)}
+                    onBlur={() => tocar(l.chave, 'distancia_km')}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
                     sx={campo}
                   />
@@ -283,6 +298,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                       helperText={erros.kcal_aparelho}
                       value={l.texto.kcal_aparelho}
                       onChange={(e) => editarNumero(l.chave, 'kcal_aparelho', e.target.value)}
+                      onBlur={() => tocar(l.chave, 'kcal_aparelho')}
                       slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
                       sx={{ ...campo, flex: 1 }}
                     />
@@ -296,11 +312,11 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
                 )}
                 <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: '5px' }}>
                   <Typography sx={{ fontWeight: 700, fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>
-                    {l.kcal === null ? '—' : milhar(l.kcal)}
+                    {kcalDe(i) === null ? '—' : milhar(kcalDe(i) as number)}
                   </Typography>
                   <Typography sx={{ fontWeight: 500, fontSize: 11, color: 'text.secondary' }}>kcal</Typography>
                 </Box>
-                {l.metodo !== null && (
+                {l.metodo !== null && kcalDe(i) !== null && (
                   <Typography sx={{ fontSize: 12, color: 'text.secondary', textAlign: 'right' }}>
                     calculada {textoDoMetodo(l.metodo)}
                   </Typography>
@@ -311,7 +327,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
         </AnimatePresence>
 
         <ButtonBase
-          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, metodo: null, comAparelho: false, texto: rascunhoDe(linhaVazia()) }])}
+          onClick={() => setLinhas((atual) => [...atual, { ...linhaVazia(), chave: proxima.current++, kcal: null, metodo: null, comAparelho: false, texto: rascunhoDe(linhaVazia()), tocados: [] }])}
           sx={{
             minHeight: 44,
             border: '1.4px dashed',
@@ -339,7 +355,8 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
         <BotaoCta variante="perigo" disabled={salvando} onClick={aoDescartar} sx={{ flex: '0 0 38%' }}>
           descartar
         </BotaoCta>
-        <BotaoCta disabled={!pronta || salvando} onClick={() => void confirmar()} sx={{ flex: 1 }}>
+        {/* Não desabilita por erro: o toque em 'confirmar' inválido revela os erros (montarConfirmacao bloqueia o envio). */}
+        <BotaoCta disabled={salvando} onClick={() => void confirmar()} sx={{ flex: 1 }}>
           {salvando ? 'salvando...' : 'confirmar'}
         </BotaoCta>
       </Box>

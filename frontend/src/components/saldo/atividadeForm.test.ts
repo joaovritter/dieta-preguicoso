@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarRascunho, camposForaDaFaixa, errosDoRascunho, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
+import { aplicarRascunho, camposForaDaFaixa, errosDoRascunho, errosVisiveis, linhaVazia, lerNumero, rascunhoDe, montarConfirmacao, montarPrevia, paraEntrada, podeConfirmar } from './atividadeForm';
 
 const corrida = { ...linhaVazia(), tipo: 'corrida', nome: 'corrida', duracao_min: 30, kcal_aparelho: 300, kcal_aparelho_ativas: true };
 
@@ -57,11 +57,34 @@ describe('atividadeForm', () => {
     const r = rascunhoDe(linhaVazia());
     expect(errosDoRascunho(r)).toEqual({ duracao_min: 'informe a duração' });
     expect(errosDoRascunho({ ...r, duracao_min: '30', esforco: '15', fc_media: '300' })).toEqual({
-      esforco: 'de 0 a 10',
-      fc_media: 'de 40 a 230',
+      esforco: 'inteiro de 0 a 10',
+      fc_media: 'inteiro de 40 a 230',
     });
-    expect(errosDoRascunho({ ...r, duracao_min: '1441' })).toEqual({ duracao_min: 'de 1 a 1440' });
+    expect(errosDoRascunho({ ...r, duracao_min: '1441' })).toEqual({ duracao_min: 'inteiro de 1 a 1440' });
     expect(errosDoRascunho({ ...r, duracao_min: '30' })).toEqual({});
+  });
+
+  it('texto não numérico é "só números" e bloqueia prévia e confirmação', () => {
+    const r = { ...rascunhoDe(linhaVazia()), duracao_min: '30', fc_media: '150bpm', esforco: 'abc' };
+    expect(errosDoRascunho(r)).toEqual({ fc_media: 'só números', esforco: 'só números' });
+    expect(errosDoRascunho({ ...r, duracao_min: 'x' }).duracao_min).toBe('só números');
+    const l = aplicarRascunho(corrida, r);
+    expect(paraEntrada(l)).toBeNull();
+    expect(podeConfirmar([l])).toBe(false);
+    expect(montarPrevia([l, corrida]).indices).toEqual([1]);
+  });
+
+  it('não inteiro em campo inteiro mostra "inteiro de ..."', () => {
+    const r = { ...rascunhoDe(linhaVazia()), duracao_min: '30', esforco: '5,5' };
+    expect(errosDoRascunho(r)).toEqual({ esforco: 'inteiro de 0 a 10' });
+  });
+
+  it('errosVisiveis só mostra campo tocado, após tentativa, ou duração vazia', () => {
+    const r = { ...rascunhoDe(linhaVazia()), fc_media: '1' };
+    expect(errosVisiveis(r, [], false)).toEqual({ duracao_min: 'informe a duração' });
+    expect(errosVisiveis(r, ['fc_media'], false)).toEqual({ duracao_min: 'informe a duração', fc_media: 'inteiro de 40 a 230' });
+    expect(errosVisiveis({ ...r, duracao_min: '30' }, [], true)).toEqual({ fc_media: 'inteiro de 40 a 230' });
+    expect(errosVisiveis({ ...r, duracao_min: '30' }, [], false)).toEqual({});
   });
 
   it('duração fracionária ou acima de 1440 é inválida', () => {

@@ -1,5 +1,5 @@
 import type { Atividade, AtividadeEntrada, MetodoCalculo, TipoEntrada } from '../../lib/types';
-import { FAIXAS, lerNumero, rascunhoDe, type CampoNumerico, type Rascunho } from './atividadeForm';
+import { FAIXAS, lerCampo, rascunhoDe, type CampoNumerico, type Rascunho } from './atividadeForm';
 
 const METODO: Record<MetodoCalculo, string> = {
   frequencia_cardiaca: 'pela frequência cardíaca média (Keytel 2005)',
@@ -54,12 +54,12 @@ export function camposAlterados(a: Atividade, f: FormAtividade): { campos: Parti
   else if (nome !== a.nome) campos.nome = nome;
   if (f.tipo !== a.tipo) campos.tipo = f.tipo;
 
-  const duracao = lerNumero(f.texto.duracao_min);
+  const duracao = lerCampo(f.texto.duracao_min);
   if (duracao === null || !FAIXAS.duracao_min.valido(duracao)) invalido = true;
   else if (duracao !== a.duracao_min) campos.duracao_min = duracao;
 
   for (const campo of ['esforco', 'fc_media', 'distancia_km', 'kcal_aparelho'] as const satisfies readonly CampoNumerico[]) {
-    const n = lerNumero(f.texto[campo]);
+    const n = lerCampo(f.texto[campo]);
     if (n !== null && !FAIXAS[campo].valido(n)) invalido = true;
     else if (n !== a[campo]) campos[campo] = n;
   }

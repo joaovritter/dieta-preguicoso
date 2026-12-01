@@ -51,9 +51,9 @@ export type CampoNumerico = (typeof CAMPOS_NUMERICOS)[number];
 
 /** Faixas aceitas pelo backend, numa só definição: confirmação, detalhe e testes leem daqui. */
 export const FAIXAS: Record<CampoNumerico, { valido: (n: number) => boolean; texto: string }> = {
-  duracao_min: { valido: (n) => Number.isInteger(n) && n >= 1 && n <= 1440, texto: 'de 1 a 1440' },
-  esforco: { valido: (n) => Number.isInteger(n) && n >= 0 && n <= 10, texto: 'de 0 a 10' },
-  fc_media: { valido: (n) => Number.isInteger(n) && n >= 40 && n <= 230, texto: 'de 40 a 230' },
+  duracao_min: { valido: (n) => Number.isInteger(n) && n >= 1 && n <= 1440, texto: 'inteiro de 1 a 1440' },
+  esforco: { valido: (n) => Number.isInteger(n) && n >= 0 && n <= 10, texto: 'inteiro de 0 a 10' },
+  fc_media: { valido: (n) => Number.isInteger(n) && n >= 40 && n <= 230, texto: 'inteiro de 40 a 230' },
   distancia_km: { valido: (n) => n > 0 && n <= 9999.99, texto: 'acima de 0, até 9999,99' },
   kcal_aparelho: { valido: (n) => n >= 0 && n <= 999999.9, texto: 'de 0 a 999999,9' },
 };
@@ -121,29 +121,49 @@ export function rascunhoDe(l: AtividadeLida): Rascunho {
   return { duracao_min: t(l.duracao_min), esforco: t(l.esforco), fc_media: t(l.fc_media), distancia_km: t(l.distancia_km), kcal_aparelho: t(l.kcal_aparelho) };
 }
 
+/**
+ * Texto de um campo → número, null se vazio. Texto não vazio que não é número vira NaN: ele não passa
+ * em nenhuma faixa, então prévia, confirmação e salvamento o tratam como inválido sem caso especial.
+ */
+export function lerCampo(texto: string): number | null {
+  if (texto.trim() === '') return null;
+  return lerNumero(texto) ?? NaN;
+}
+
 /** Converte o rascunho em números só na hora de montar prévia/confirmação. */
 export function aplicarRascunho(l: AtividadeLida, r: Rascunho): AtividadeLida {
   return {
     ...l,
-    duracao_min: lerNumero(r.duracao_min),
-    esforco: lerNumero(r.esforco),
-    fc_media: lerNumero(r.fc_media),
-    distancia_km: lerNumero(r.distancia_km),
-    kcal_aparelho: lerNumero(r.kcal_aparelho),
+    duracao_min: lerCampo(r.duracao_min),
+    esforco: lerCampo(r.esforco),
+    fc_media: lerCampo(r.fc_media),
+    distancia_km: lerCampo(r.distancia_km),
+    kcal_aparelho: lerCampo(r.kcal_aparelho),
   };
 }
 
-/** Mensagem por campo (`helperText`) para o que está vazio-obrigatório ou fora da faixa; sem chave = ok. */
+/** Mensagem por campo (`helperText`) para o que está vazio-obrigatório, ilegível ou fora da faixa; sem chave = ok. */
 export function errosDoRascunho(r: Rascunho): Partial<Record<CampoNumerico, string>> {
   const erros: Partial<Record<CampoNumerico, string>> = {};
-  if (lerNumero(r.duracao_min) === null) erros.duracao_min = 'informe a duração';
-  const fora = camposForaDaFaixa({
-    duracao_min: lerNumero(r.duracao_min),
-    esforco: lerNumero(r.esforco),
-    fc_media: lerNumero(r.fc_media),
-    distancia_km: lerNumero(r.distancia_km),
-    kcal_aparelho: lerNumero(r.kcal_aparelho),
-  });
-  for (const c of fora) erros[c] = FAIXAS[c].texto;
+  if (lerCampo(r.duracao_min) === null) erros.duracao_min = 'informe a duração';
+  for (const c of CAMPOS_NUMERICOS) {
+    const n = lerCampo(r[c]);
+    if (n === null) continue;
+    if (Number.isNaN(n)) erros[c] = 'só números';
+    else if (!FAIXAS[c].valido(n)) erros[c] = FAIXAS[c].texto;
+  }
+  return erros;
+}
+
+/**
+ * Erros que já podem aparecer: o campo perdeu o foco (`tocados`) ou a pessoa tentou confirmar/salvar.
+ * Duração vazia aparece sempre (é obrigatória e o aviso já era imediato).
+ */
+export function errosVisiveis(r: Rascunho, tocados: readonly CampoNumerico[], tentou: boolean): Partial<Record<CampoNumerico, string>> {
+  const erros = errosDoRascunho(r);
+  for (const c of CAMPOS_NUMERICOS) {
+    const vazioObrigatorio = c === 'duracao_min' && r.duracao_min.trim() === '';
+    if (!tentou && !tocados.includes(c) && !vazioObrigatorio) delete erros[c];
+  }
   return erros;
 }
