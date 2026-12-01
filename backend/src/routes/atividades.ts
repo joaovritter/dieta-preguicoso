@@ -17,9 +17,9 @@ import {
   atualizarAtividade,
   buscarAtividade,
   criarEntradaComAtividades,
-  midiaJaReferenciada,
   type NovaAtividade,
 } from '../repos/atividades.js';
+import { midiaJaReferenciada } from '../repos/midias.js';
 
 export const rotasAtividades: Router = Router();
 

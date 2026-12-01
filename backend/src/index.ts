@@ -3,7 +3,8 @@ import { criarApp } from './app.js';
 import { env } from './env.js';
 import { pool } from './db/index.js';
 import { caminhoDaMidia } from './lib/uploads.js';
-import { limparMidiasAntigasAtividades, midiaJaReferenciada, midiasAntigasAtividades } from './repos/atividades.js';
+import { limparMidiasAntigasAtividades, midiasAntigasAtividades } from './repos/atividades.js';
+import { midiaJaReferenciada } from './repos/midias.js';
 import { limparMidiasAntigas, midiasAntigas } from './repos/registros.js';
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
@@ -19,14 +20,10 @@ async function limparMidias(): Promise<void> {
     const urlsAtividade = await midiasAntigasAtividades(limite);
     if (urlsComida.length + urlsAtividade.length === 0) return;
 
-    for (const url of urlsComida) {
-      const caminho = caminhoDaMidia(url);
-      if (caminho) await unlink(caminho).catch(() => undefined);
-    }
     await limparMidiasAntigas(limite);
     await limparMidiasAntigasAtividades(limite);
     // Só depois de zerar as colunas antigas: se sobrou outra referência, o arquivo ainda é de alguém.
-    for (const url of urlsAtividade) {
+    for (const url of [...urlsComida, ...urlsAtividade]) {
       const caminho = caminhoDaMidia(url);
       if (caminho && !(await midiaJaReferenciada(url))) await unlink(caminho).catch(() => undefined);
     }

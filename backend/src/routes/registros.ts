@@ -25,6 +25,7 @@ import {
   criarRegistro,
   listarNoIntervalo,
 } from '../repos/registros.js';
+import { midiaJaReferenciada } from '../repos/midias.js';
 import { buscarRefeicao, listarRefeicoes } from '../repos/refeicoes.js';
 
 export const rotasRegistros: Router = Router();
@@ -187,7 +188,12 @@ rotasRegistros.post('/audio', limiteIA, comUpload(uploadAudio), async (req, res,
 const confirmarSchema = z.object({
   tipo_entrada: z.enum(TIPOS_ENTRADA),
   descricao_bruta: z.string().max(4000).default(''),
-  midia_url: z.string().max(500).nullable().optional(),
+  // Garante só o formato `/uploads/<nome>`; que o arquivo não seja de outra linha é checado na rota.
+  midia_url: z
+    .string()
+    .max(500)
+    .refine((u) => caminhoDaMidia(u) !== null, 'midia_url inválida')
+    .nullish(),
   refeicao_id: z.uuid().optional(),
   alimentos: z.array(alimentoEntradaSchema).min(1, 'informe pelo menos um alimento').max(40),
   criado_em: z.iso.datetime().optional(),
@@ -198,6 +204,12 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
     const perfil = perfilDe(req);
     const dados = confirmarSchema.parse(req.body);
     const criadoEm = dados.criado_em ? new Date(dados.criado_em) : new Date();
+
+    // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
+    // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
+    if (dados.midia_url && (await midiaJaReferenciada(dados.midia_url))) {
+      throw new AppError('VALIDACAO', 'midia_url inválida');
+    }
 
     let refeicaoId = dados.refeicao_id;
     if (refeicaoId !== undefined) {
@@ -261,7 +273,7 @@ rotasRegistros.delete('/:id', async (req, res, next) => {
     const apagou = await apagarRegistro(perfil.id, id);
     if (!apagou) throw new AppError('NAO_ENCONTRADO', 'registro não encontrado');
 
-    if (registro?.midia_url) {
+    if (registro?.midia_url && !(await midiaJaReferenciada(registro.midia_url))) {
       const caminho = caminhoDaMidia(registro.midia_url);
       if (caminho) await unlink(caminho).catch(() => undefined);
     }
