@@ -1,5 +1,5 @@
 import { AppError } from '../lib/erros.js';
-import { parsearAlimentos, textoOpcional } from './parse.js';
+import { parsearGrupos, textoOpcional } from './parse.js';
 import type { ResultadoAudio, ResultadoVisao } from './tipos.js';
 
 /**
@@ -33,16 +33,18 @@ export function textoDaResposta(corpo: unknown): string {
 }
 
 export function parsearVisao(bruto: string): ResultadoVisao {
-  const alimentos = parsearAlimentos(bruto);
+  const grupos = parsearGrupos(bruto);
   const descricao = textoOpcional(bruto, 'descricao');
   return {
-    alimentos,
+    grupos,
     descricao:
-      descricao || alimentos.map((a) => a.nome).join(', ') || 'foto sem alimento identificado',
+      descricao ||
+      grupos.flatMap((g) => g.alimentos.map((a) => a.nome)).join(', ') ||
+      'foto sem alimento identificado',
   };
 }
 
 export function parsearAudio(bruto: string): ResultadoAudio {
-  return { alimentos: parsearAlimentos(bruto), transcricao: textoOpcional(bruto, 'transcricao') };
+  return { grupos: parsearGrupos(bruto), transcricao: textoOpcional(bruto, 'transcricao') };
 }
 

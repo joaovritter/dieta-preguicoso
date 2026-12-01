@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { extrairMililitros, parsearAlimentos } from './parse.js';
+import { extrairMililitros, parsearGrupos } from './parse.js';
 import { AppError } from '../lib/erros.js';
 
-describe('parsearAlimentos', () => {
+/** Alimentos de todos os grupos: os testes de leitura dos itens não ligam para o agrupamento. */
+const parsearAlimentos = (bruto: string) => parsearGrupos(bruto).flatMap((g) => g.alimentos);
+
+describe('leitura dos alimentos', () => {
   it('lê a resposta bem-comportada', () => {
     const bruto = JSON.stringify({
       alimentos: [
@@ -64,6 +67,52 @@ describe('parsearAlimentos', () => {
 
   it('rejeita JSON sem a chave alimentos', () => {
     expect(() => parsearAlimentos('{"comida":[]}')).toThrow(AppError);
+  });
+});
+
+describe('parsearGrupos', () => {
+  const ovo = { nome: 'ovo', quantidade_estimada: '2 un', calorias: 144, carboidrato_g: 1, proteina_g: 12, gordura_g: 10 };
+  const arroz = { nome: 'arroz', quantidade_estimada: '150g', calorias: 195, carboidrato_g: 42, proteina_g: 4, gordura_g: 0.4 };
+
+  it('lê o formato novo com dois grupos', () => {
+    const bruto = JSON.stringify({
+      refeicoes: [
+        { refeicao: 'Café da manhã', alimentos: [ovo] },
+        { refeicao: 'Almoço', alimentos: [arroz] },
+      ],
+    });
+    const grupos = parsearGrupos(bruto);
+    expect(grupos).toHaveLength(2);
+    expect(grupos[0]).toMatchObject({ refeicao: 'Café da manhã' });
+    expect(grupos[1]?.alimentos[0]?.nome).toBe('arroz');
+  });
+
+  it('formato antigo vira um grupo sem refeição', () => {
+    expect(parsearGrupos(JSON.stringify({ alimentos: [arroz] }))).toEqual([
+      { refeicao: null, alimentos: [arroz] },
+    ]);
+  });
+
+  it('refeicao que não é texto vira null', () => {
+    const grupos = parsearGrupos(JSON.stringify({ refeicoes: [{ refeicao: 3, alimentos: [arroz] }] }));
+    expect(grupos[0]?.refeicao).toBeNull();
+  });
+
+  it('arredonda os alimentos como parsearAlimentos', () => {
+    const quebrado = { ...arroz, calorias: '195,26 kcal' };
+    expect(parsearGrupos(JSON.stringify({ alimentos: [quebrado] }))[0]?.alimentos[0]?.calorias).toBe(195.3);
+  });
+
+  it('rejeita resposta sem nenhuma lista de alimentos', () => {
+    expect(() => parsearGrupos('{"refeicoes":[]}')).toThrow(AppError);
+    expect(() => parsearGrupos('{"comida":[]}')).toThrow(AppError);
+    expect(() => parsearGrupos('desculpe, não consegui')).toThrow(AppError);
+  });
+
+  it('aceita JSON embrulhado em cerca de código', () => {
+    const json = JSON.stringify({ refeicoes: [{ refeicao: null, alimentos: [ovo] }] });
+    const bruto = ['```json', json, '```'].join('\n');
+    expect(parsearGrupos(bruto)).toHaveLength(1);
   });
 });
 

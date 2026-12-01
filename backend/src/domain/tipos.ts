@@ -85,14 +85,20 @@ export interface Totais {
   gordura_g: number;
 }
 
+/** Alimentos que a IA ligou a uma refeição, ainda não gravados. */
+export interface GrupoInterpretado {
+  refeicao_sugerida: Refeicao;
+  alimentos: Alimento[];
+  totais: Totais;
+}
+
 export interface Interpretacao {
   tipo_entrada: TipoEntrada;
   descricao_bruta: string;
   midia_url: string | null;
-  refeicao_sugerida: Refeicao;
-  alimentos: Alimento[];
-  totais: Totais;
-  registro?: Registro;
+  grupos: GrupoInterpretado[];
+  /** Só no modo preguiçoso: um registro por grupo, já gravados. */
+  registros?: Registro[];
 }
 
 export interface Metrica {
