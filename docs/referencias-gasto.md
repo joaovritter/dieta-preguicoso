@@ -69,8 +69,8 @@ a célula está marcada **(nossa escolha)**.
 | tenis | tênis | intermitente | 4,5 | 6,8 | 8,0 | 15685 / 15675 / 15690 |
 | beach_tennis | beach tennis | intermitente | 4,5 (nossa escolha) | 6,0 (nossa escolha) | 8,0 (nossa escolha) | sem código; aproximado por tênis duplas 15685/15680 e vôlei de praia 15725 |
 | danca | dança | cardio_continuo | 3,0 | 5,5 | 9,8 | 03040 / 03030 / 03031 |
-| yoga | yoga | cardio_continuo | 2,3 | 3,0 | 4,0 | 02150 / 02155 / 02160 |
-| pilates | pilates | cardio_continuo | 1,8 | 2,8 | 2,8 | 02103 / 02105 / (sem valor maior no Compendium) |
+| yoga | yoga | intermitente | 2,3 | 3,0 | 4,0 | 02150 / 02155 / 02160 |
+| pilates | pilates | intermitente | 1,8 | 2,8 | 2,8 | 02103 / 02105 / (sem valor maior no Compendium) |
 | luta | luta / artes marciais | intermitente | 5,3 | 10,3 | 11,3 | 15425 / 15430 / 15433 |
 | remo | remo | cardio_continuo | 5,0 | 7,3 | 11,0 | 02071 / 02070 / 02073 (ergômetro) |
 | eliptico | elíptico | cardio_continuo | 4,0 (nossa escolha) | 5,0 | 9,0 | — / 02048 / 02049 |
@@ -78,11 +78,11 @@ a célula está marcada **(nossa escolha)**.
 | trilha | trilha | cardio_continuo | 3,8 | 5,3 | 7,0 | 17081 / 17082 / 17035 |
 | skate | skate | intermitente | 5,0 | 5,0 | 6,0 | 15580 / 15580 / 15582 |
 | surfe | surfe | intermitente | 3,0 | 5,0 | 6,8 | 18220 / 18222 / 18221 (remada) |
-| hidroginastica | hidroginástica | cardio_continuo | 3,8 | 5,5 | 7,5 | 18356 / 18355 / 18358 |
-| alongamento | alongamento | cardio_continuo | 2,3 | 2,3 | 2,3 | 02101 (valor único) |
+| hidroginastica | hidroginástica | intermitente | 3,8 | 5,5 | 7,5 | 18356 / 18355 / 18358 |
+| alongamento | alongamento | intermitente | 2,3 | 2,3 | 2,3 | 02101 (valor único) |
 | exercicio_generico | exercício genérico | intermitente | 3,5 (nossa escolha) | 5,0 (nossa escolha) | 8,0 (nossa escolha) | sem equivalente; referência: academia geral 02060 = 5,5 |
 
 Notas para quem implementa:
-- Categoria só importa para o método de FC: `cardio_continuo` pode usar Keytel; `intermitente` e `forca` caem em MET. Dança, yoga, pilates, alongamento e hidroginástica foram marcados `cardio_continuo` por serem contínuos, mas a FC deles é pouco confiável para Keytel (amostra de esteira/bicicleta); se preferir prudência, trocar para `intermitente` não muda nenhum MET.
+- Categoria só importa para o método de FC: `cardio_continuo` pode usar Keytel; `intermitente` e `forca` caem em MET. Decisão do controlador: yoga, pilates, alongamento e hidroginástica são `intermitente` porque a FC não acompanha o gasto em trabalho isométrico, de baixa intensidade ou aquático (Keytel foi derivado em esteira/bicicleta). Dança permanece `cardio_continuo`.
 - Luta moderado (10,3) é o valor do Compendium para "ritmo moderado" e é alto; mantido por fidelidade.
 - Corrida com distância e duração pode usar a velocidade (códigos 12028-12130, ex.: 6 mph = 9,3; 8 mph = 12,0). Fora do escopo desta tabela.
