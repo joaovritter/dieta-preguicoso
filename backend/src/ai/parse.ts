@@ -59,6 +59,17 @@ export function extrairJson(bruto: string): unknown {
   }
 }
 
+/** Lê uma chave de texto opcional do JSON da IA, sem derrubar o registro se faltar. */
+export function textoOpcional(bruto: string, chave: string): string {
+  try {
+    const obj = extrairJson(bruto) as Record<string, unknown>;
+    const valor = obj[chave];
+    return typeof valor === 'string' ? valor.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 export function parsearAlimentos(bruto: string): Alimento[] {
   const resultado = respostaSchema.safeParse(extrairJson(bruto));
   if (!resultado.success) {

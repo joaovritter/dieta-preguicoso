@@ -16,7 +16,7 @@ Regras:
 - "esforco" é de 0 a 10, só se a pessoa disser como foi o esforço (leve, moderado, pesado, "foi puxado"); senão null.
 - "fc_media" é a frequência cardíaca média em bpm, só se aparecer; senão null.
 - "distancia_km" é a distância em km, só se aparecer; senão null.
-- NÃO calcule calorias. Preencha "kcal_aparelho" apenas se o número de calorias aparecer escrito no print ou no texto; senão null.
+- NÃO calcule calorias. Preencha "kcal_aparelho" apenas se o número de calorias aparecer no print/tela do aparelho; senão null (calorias ditas ou estimadas por texto ou áudio não contam).
 - "kcal_aparelho_ativas" é true se o print indicar que as calorias são só as ativas, false se indicar que são totais, null se não der para saber.
 - Nunca invente atividades nem valores que não foram ditos ou mostrados.
 - Se não houver nenhuma atividade identificável, devolva {"atividades":[]}.

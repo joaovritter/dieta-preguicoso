@@ -42,6 +42,21 @@ describe('parsearAtividades', () => {
   });
 });
 
+describe('colunas', () => {
+  it('fc_media da IA é arredondada para inteiro', () => {
+    expect(parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","fc_media":151.6}]}')[0].fc_media).toBe(152);
+  });
+  it('distância e kcal acima do teto das colunas viram null', () => {
+    const [a] = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","distancia_km":10000,"kcal_aparelho":1000000}]}');
+    expect(a).toMatchObject({ distancia_km: null, kcal_aparelho: null });
+  });
+  it('schema rejeita fc_media fracionada e distância acima do teto', () => {
+    const base = { tipo: 'corrida', nome: 'x', duracao_min: 30 };
+    expect(atividadeEntradaSchema.safeParse({ ...base, fc_media: 150.5 }).success).toBe(false);
+    expect(atividadeEntradaSchema.safeParse({ ...base, distancia_km: 10000 }).success).toBe(false);
+  });
+});
+
 describe('parsearAtividadesVisao / Audio', () => {
   it('visão sem descrição monta a partir dos nomes', () => {
     expect(parsearAtividadesVisao('{"atividades":[{"tipo":"corrida","nome":"Corrida","duracao_min":30}]}').descricao).toBe('Corrida');
