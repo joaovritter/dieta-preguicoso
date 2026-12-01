@@ -52,6 +52,8 @@ describe('colunas', () => {
   it('distância e kcal acima do teto das colunas viram null', () => {
     const [a] = parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","distancia_km":10000,"kcal_aparelho":1000000}]}');
     expect(a).toMatchObject({ distancia_km: null, kcal_aparelho: null });
+    expect(parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","distancia_km":0.001}]}')[0].distancia_km).toBeNull();
+    expect(parsearAtividades('{"atividades":[{"tipo":"corrida","nome":"x","distancia_km":0.01}]}')[0].distancia_km).toBe(0.01);
   });
   it('schema rejeita fc_media fracionada e distância acima do teto', () => {
     const base = { tipo: 'corrida', nome: 'x', duracao_min: 30 };
@@ -82,5 +84,7 @@ describe('atividadeEntradaSchema', () => {
     expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x' }).success).toBe(false);
     expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x', duracao_min: 30, esforco: 11 }).success).toBe(false);
     expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x', duracao_min: 30, distancia_km: 0 }).success).toBe(false);
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x', duracao_min: 30, distancia_km: 0.001 }).success).toBe(false);
+    expect(atividadeEntradaSchema.safeParse({ tipo: 'corrida', nome: 'x', duracao_min: 30, distancia_km: 0.01 }).success).toBe(true);
   });
 });

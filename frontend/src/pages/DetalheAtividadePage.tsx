@@ -13,7 +13,7 @@ import Erro from '../components/Erro';
 import BotaoCta from '../components/ui/BotaoCta';
 import Interruptor from '../components/ui/Interruptor';
 import RotuloSecao from '../components/ui/RotuloSecao';
-import { TIPOS_ATIVIDADE, errosVisiveis, nomeDoTipo, type CampoNumerico } from '../components/saldo/atividadeForm';
+import { TIPOS_ATIVIDADE, errosDoRascunho, errosVisiveis, nomeDoTipo, type CampoNumerico } from '../components/saldo/atividadeForm';
 import {
   camposAlterados,
   formDe,
@@ -55,9 +55,14 @@ export default function DetalheAtividadePage() {
   const [resultado, setResultado] = useState<{ chave: string; previa: { kcal: number; metodo_calculo: MetodoCalculo } | null } | null>(null);
   const [tocados, setTocados] = useState<CampoNumerico[]>([]);
   const [tentou, setTentou] = useState(false);
+  const [nomeTocado, setNomeTocado] = useState(false);
 
   useEffect(() => {
     let ativo = true;
+    setResultado(null);
+    setTocados([]);
+    setTentou(false);
+    setNomeTocado(false);
     api
       .atividade(id)
       .then((r) => {
@@ -80,8 +85,12 @@ export default function DetalheAtividadePage() {
   const erros = form ? errosVisiveis(form.texto, tocados, tentou) : {};
 
   // Mudanças válidas recalculam a kcal no servidor (400 ms parado); falha só mantém o valor salvo.
-  const chaveCampos = JSON.stringify(campos);
-  const querPrevia = atividade !== null && !invalido && Object.keys(campos).length > 0;
+  // Nome e distância não mudam a kcal: não pedem prévia. A chave inclui o id (prévia de outra atividade não vale).
+  const { nome: _nome, distancia_km: _dist, ...camposPrevia } = campos;
+  const chaveCampos = JSON.stringify(camposPrevia);
+  const chaveResultado = `${id}|${chaveCampos}`;
+  const errosNumericos = form ? Object.keys(errosDoRascunho(form.texto)).length > 0 : false;
+  const querPrevia = atividade !== null && !errosNumericos && Object.keys(camposPrevia).length > 0;
   useEffect(() => {
     if (!querPrevia) return;
     let cancelado = false;
@@ -89,22 +98,23 @@ export default function DetalheAtividadePage() {
       api
         .previaAtividade(id, JSON.parse(chaveCampos) as Partial<AtividadeEntrada>)
         .then((r) => {
-          if (!cancelado) setResultado({ chave: chaveCampos, previa: r });
+          if (!cancelado) setResultado({ chave: chaveResultado, previa: r });
         })
         .catch(() => {
-          if (!cancelado) setResultado({ chave: chaveCampos, previa: null });
+          if (!cancelado) setResultado({ chave: chaveResultado, previa: null });
         });
     }, ATRASO_PREVIA_MS);
     return () => {
       cancelado = true;
       window.clearTimeout(timer);
     };
-  }, [id, querPrevia, chaveCampos]);
+  }, [id, querPrevia, chaveCampos, chaveResultado]);
 
   async function salvar() {
     if (atividade === null || ocupado || nadaASalvar) return;
     if (invalido) {
       setTentou(true);
+      setNomeTocado(true);
       return;
     }
     setOcupado(true);
@@ -116,6 +126,7 @@ export default function DetalheAtividadePage() {
       setResultado(null);
       setTocados([]);
       setTentou(false);
+      setNomeTocado(false);
     } catch (falha: unknown) {
       setErro(mensagemDoErro(falha));
     }
@@ -152,8 +163,9 @@ export default function DetalheAtividadePage() {
   }
 
   // A prévia só vale para os campos atuais; enquanto não chega, o número fica esmaecido.
-  const atual = querPrevia && resultado?.chave === chaveCampos ? resultado : null;
-  const pendente = querPrevia && atual === null;
+  const atual = querPrevia && resultado?.chave === chaveResultado ? resultado : null;
+  const bloqueada = errosNumericos;
+  const pendente = (querPrevia && atual === null) || bloqueada;
   const falhou = atual !== null && atual.previa === null;
   const kcalMostrada = atual?.previa?.kcal ?? (pendente ? (resultado?.previa?.kcal ?? atividade?.kcal) : atividade?.kcal);
 
@@ -209,14 +221,21 @@ export default function DetalheAtividadePage() {
 
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px', pb: '14px', borderBottom: '1.6px solid', borderColor: 'text.primary' }}>
             <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
-              <Typography sx={{ fontWeight: 800, fontSize: 52, lineHeight: 0.9, letterSpacing: '-.035em', fontVariantNumeric: 'tabular-nums', opacity: pendente ? 0.4 : 1, transition: reduzir ? 'none' : 'opacity .15s' }}>
+              <Typography
+                component={motion.p}
+                animate={{ opacity: pendente ? 0.4 : 1 }}
+                transition={{ duration: reduzir ? 0 : 0.15 }}
+                sx={{ m: 0, fontWeight: 800, fontSize: 52, lineHeight: 0.9, letterSpacing: '-.035em', fontVariantNumeric: 'tabular-nums' }}
+              >
                 {milhar(kcalMostrada ?? atividade.kcal)}
               </Typography>
               <Typography sx={{ fontWeight: 600, fontSize: 14, color: 'text.secondary', pb: '6px' }}>kcal</Typography>
             </Box>
             <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
               {pendente
-                ? 'recalculando…'
+                ? bloqueada
+                  ? 'corrija os campos para recalcular'
+                  : 'recalculando…'
                 : falhou
                   ? 'não deu para recalcular — o valor final aparece ao salvar'
                   : `calculada ${textoDoMetodo(atual?.previa?.metodo_calculo ?? atividade.metodo_calculo)}`}
@@ -244,7 +263,10 @@ export default function DetalheAtividadePage() {
               size="small"
               label="nome"
               value={form.nome}
+              error={form.nome.trim() === '' && (nomeTocado || tentou)}
+              helperText={form.nome.trim() === '' && (nomeTocado || tentou) ? 'informe o nome' : undefined}
               onChange={(e) => setForm({ ...form, nome: e.target.value })}
+              onBlur={() => setNomeTocado(true)}
               slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 120 } }}
               sx={campo}
             />

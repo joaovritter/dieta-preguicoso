@@ -54,7 +54,7 @@ export const FAIXAS: Record<CampoNumerico, { valido: (n: number) => boolean; tex
   duracao_min: { valido: (n) => Number.isInteger(n) && n >= 1 && n <= 1440, texto: 'inteiro de 1 a 1440' },
   esforco: { valido: (n) => Number.isInteger(n) && n >= 0 && n <= 10, texto: 'inteiro de 0 a 10' },
   fc_media: { valido: (n) => Number.isInteger(n) && n >= 40 && n <= 230, texto: 'inteiro de 40 a 230' },
-  distancia_km: { valido: (n) => n > 0 && n <= 9999.99, texto: 'acima de 0, até 9999,99' },
+  distancia_km: { valido: (n) => n >= 0.01 && n <= 9999.99, texto: 'de 0,01 a 9999,99' },
   kcal_aparelho: { valido: (n) => n >= 0 && n <= 999999.9, texto: 'de 0 a 999999,9' },
 };
 
@@ -107,10 +107,12 @@ export function montarConfirmacao(linhas: AtividadeLida[]): AtividadeEntrada[] |
   return linhas.map((l) => paraEntrada(l) as AtividadeEntrada);
 }
 
-/** Texto digitado → número (ou null se vazio/inválido). */
+/** Texto digitado → número (ou null se vazio/inválido). Só decimal simples: "0x64" e "1e2" não valem. */
 export function lerNumero(texto: string): number | null {
-  const n = Number(texto.replace(',', '.'));
-  return texto.trim() === '' || !Number.isFinite(n) ? null : n;
+  const t = texto.trim();
+  if (!/^\d+([.,]\d*)?$/.test(t)) return null;
+  const n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
 }
 
 /** Texto digitado de cada campo numérico (mantém "5," enquanto a pessoa digita). */

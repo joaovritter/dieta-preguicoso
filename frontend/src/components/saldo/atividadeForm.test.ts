@@ -87,6 +87,17 @@ describe('atividadeForm', () => {
     expect(errosVisiveis({ ...r, duracao_min: '30' }, [], false)).toEqual({});
   });
 
+  it('hexadecimal e notação científica são "só números"; distância mínima 0,01', () => {
+    expect(lerNumero('0x64')).toBeNull();
+    expect(lerNumero('1e2')).toBeNull();
+    expect(lerNumero('5,')).toBe(5);
+    const r = { ...rascunhoDe(linhaVazia()), duracao_min: '30' };
+    expect(errosDoRascunho({ ...r, fc_media: '0x64' })).toEqual({ fc_media: 'só números' });
+    expect(errosDoRascunho({ ...r, distancia_km: '1e2' })).toEqual({ distancia_km: 'só números' });
+    expect(errosDoRascunho({ ...r, distancia_km: '0,001' })).toEqual({ distancia_km: 'de 0,01 a 9999,99' });
+    expect(errosDoRascunho({ ...r, distancia_km: '0,01' })).toEqual({});
+  });
+
   it('duração fracionária ou acima de 1440 é inválida', () => {
     expect(paraEntrada({ ...corrida, duracao_min: 30.5 })).toBeNull();
     expect(paraEntrada({ ...corrida, duracao_min: 1441 })).toBeNull();

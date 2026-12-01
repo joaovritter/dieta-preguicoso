@@ -269,7 +269,7 @@ em `perfil_usado`. `realizada_em` (ISO 8601, opcional, omitido = agora) funciona
 altura, idade ou sexo → `400 PERFIL_INCOMPLETO` (antes de chamar a IA).
 
 Atividade de entrada (confirmar e prévia):
-`{ tipo, nome, duracao_min (1..1440), esforco? (0..10), fc_media? (40..230), distancia_km?, kcal_aparelho?, kcal_aparelho_ativas? }`
+`{ tipo, nome, duracao_min (1..1440), esforco? (0..10), fc_media? (40..230), distancia_km? (0,01..9999,99), kcal_aparelho?, kcal_aparelho_ativas? }`
 
 ### `POST /api/atividades/texto`
 Body: `{ texto: string, realizada_em?: string }` → `200 InterpretacaoAtividade`

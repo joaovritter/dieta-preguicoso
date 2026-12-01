@@ -22,6 +22,7 @@ import {
   montarConfirmacao,
   montarPrevia,
   nomeDoTipo,
+  paraEntrada,
   rascunhoDe,
   type Rascunho,
   type CampoNumerico,
@@ -90,7 +91,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
           setLinhas((atual) =>
             atual.map((l, i) => {
               const pos = indices.indexOf(i);
-              // Linha fora da prévia (inválida) guarda o último valor; a tela só o mostra se não houver erro visível.
+              // Linha fora da prévia (inválida) guarda o último valor, mas a tela o esconde enquanto ela não for válida.
               if (pos === -1) return l;
               const kcal = kcals[pos]?.kcal ?? null;
               const metodo = kcals[pos]?.metodo_calculo ?? null;
@@ -127,9 +128,9 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
     editar(l.chave, { tipo, nome });
   }
 
-  // Linha com erro visível mostra "—" e fica fora do total; sem erro visível, mantém o último valor calculado.
+  // Linha que não vira entrada (inválida) mostra "—" e fica fora do total, haja erro visível ou não.
   const visiveis = linhas.map((l) => errosVisiveis(l.texto, l.tocados, tentou));
-  const kcalDe = (i: number) => (Object.keys(visiveis[i]).length > 0 ? null : linhas[i].kcal);
+  const kcalDe = (i: number) => (paraEntrada(lidas[i]) === null ? null : linhas[i].kcal);
   const total = linhas.reduce((soma, _l, i) => soma + (kcalDe(i) ?? 0), 0);
 
   async function confirmar() {
@@ -356,7 +357,7 @@ export default function ConfirmacaoAtividade({ interpretacao, aoConfirmar, aoDes
           descartar
         </BotaoCta>
         {/* Não desabilita por erro: o toque em 'confirmar' inválido revela os erros (montarConfirmacao bloqueia o envio). */}
-        <BotaoCta disabled={salvando} onClick={() => void confirmar()} sx={{ flex: 1 }}>
+        <BotaoCta disabled={salvando || linhas.length === 0} onClick={() => void confirmar()} sx={{ flex: 1 }}>
           {salvando ? 'salvando...' : 'confirmar'}
         </BotaoCta>
       </Box>
