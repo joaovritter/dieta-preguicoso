@@ -59,14 +59,14 @@ refeições de nome personalizado.
   entrada inteira.
 - **Formato da interpretação** (API). Os campos de topo hoje são `refeicao_sugerida`,
   `alimentos` e `totais`, mais `registro` no modo preguiçoso.
-  - Passam a ser `grupos: [{ refeicao_sugerida, alimentos, totais, criado_em }]`, mais
-    `registros` no modo preguiçoso.
+  - Passam a ser `grupos: [{ refeicao_sugerida, alimentos, totais }]`, mais `registros` no modo
+    preguiçoso.
   - Ficam como estão: `tipo_entrada`, `descricao_bruta` e `midia_url`.
   - Mudança de contrato sem compatibilidade com o formato antigo, porque o único cliente é o
     frontend deste repositório e ele muda junto.
 - **Confirmar em lote.**
   - `POST /api/registros/confirmar` passa a receber
-    `{ tipo_entrada, descricao_bruta, midia_url, grupos: [{ refeicao_id, alimentos, criado_em }] }`
+    `{ tipo_entrada, descricao_bruta, midia_url, criado_em?, grupos: [{ refeicao_id, alimentos }] }`
     e grava todos os registros numa transação.
   - A mesma `midia_url` pode estar em todos os registros do lote.
   - As regras de segurança da mídia continuam valendo para o lote: formato `/uploads/`, arquivo
@@ -84,13 +84,13 @@ refeições de nome personalizado.
   - um total geral e um botão "confirmar" que grava tudo;
   - remover todos os alimentos de um bloco remove o bloco;
   - com um grupo só, a tela fica igual à de hoje.
-- **Horário calculado no backend.** Cada grupo devolve o seu `criado_em` já calculado pela regra
-  B. Ao trocar a refeição de um bloco na confirmação, o frontend recalcula com a mesma regra, que
-  vive numa função pura testada nos dois lados ou exposta pelo backend; fica a cargo do plano.
+- **Horário calculado só no backend, ao gravar** *(ajustado no plano)*. O cliente não manda
+  horário por grupo: manda a refeição de cada grupo e, no retroativo, o `criado_em` base. O
+  backend aplica a regra B a cada grupo. Assim a regra fica num lugar só, e trocar o chip de
+  refeição na confirmação já cai na regra. Por isso `criado_em` sai dos grupos da interpretação.
 
 ## Para o construtor decidir
 
-- Onde fica a função da regra B no frontend.
 - A redação exata do acréscimo ao prompt.
 - Detalhes visuais da tela, dentro do tema e dos componentes que já existem.
 - Se o "refeições salvas" (favoritos) precisa de algum ajuste por usar a interpretação.
