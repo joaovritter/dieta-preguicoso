@@ -49,6 +49,11 @@ export class ErroApi extends Error {
   }
 }
 
+/** True quando a requisição foi cancelada por AbortController (não é erro a mostrar). */
+export function foiCancelada(erro: unknown): boolean {
+  return erro instanceof DOMException && erro.name === 'AbortError';
+}
+
 export function lerToken(): string | null {
   return localStorage.getItem(CHAVE_TOKEN);
 }
@@ -98,6 +103,7 @@ interface Opcoes {
   corpo?: unknown;
   formData?: FormData;
   semAuth?: boolean;
+  signal?: AbortSignal;
 }
 
 async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
@@ -115,8 +121,9 @@ async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
 
   let resposta: Response;
   try {
-    resposta = await fetch(`${BASE}${caminho}`, { method: opcoes.method ?? 'GET', headers, body });
-  } catch {
+    resposta = await fetch(`${BASE}${caminho}`, { method: opcoes.method ?? 'GET', headers, body, signal: opcoes.signal });
+  } catch (falha) {
+    if (foiCancelada(falha)) throw falha; // cancelamento é decisão do chamador, não queda de rede
     throw new ErroApi('REDE_INDISPONIVEL', 'não consegui falar com o servidor', 0);
   }
 
@@ -269,13 +276,14 @@ export const api = {
   atividade: (id: string) =>
     requisitar<{ atividade: Atividade; entrada: EntradaAtividade | null }>(`/atividades/${id}`),
 
-  atualizarAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
-    requisitar<Atividade>(`/atividades/${id}`, { method: 'PATCH', corpo: campos }),
+  atualizarAtividade: (id: string, campos: Partial<AtividadeEntrada>, signal?: AbortSignal) =>
+    requisitar<Atividade>(`/atividades/${id}`, { method: 'PATCH', corpo: campos, signal }),
 
   previaAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
     requisitar<{ kcal: number; metodo_calculo: MetodoCalculo }>(`/atividades/${id}/previa`, { method: 'POST', corpo: campos }),
 
-  apagarAtividade: (id: string) => requisitar<void>(`/atividades/${id}`, { method: 'DELETE' }),
+  apagarAtividade: (id: string, signal?: AbortSignal) =>
+    requisitar<void>(`/atividades/${id}`, { method: 'DELETE', signal }),
 
   pesagens: () => requisitar<{ pontos: PontoPeso[] }>('/me/peso'),
 

@@ -6,6 +6,7 @@ import Typography from '@mui/material/Typography';
 import BlocoRefeicao from './confirmacao/BlocoRefeicao';
 import {
   adicionarAlimento,
+  podeAdicionar,
   blocosDe,
   editarAlimento,
   paraConfirmacao,
@@ -153,6 +154,7 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
             aoTrocarRefeicao={(id) => setBlocos((atual) => trocarRefeicao(atual, bloco.chave, id))}
             aoEditar={(indice) => setEditando({ chave: bloco.chave, indice })}
             aoAdicionar={() => setEditando({ chave: bloco.chave, indice: 'novo' })}
+            podeAdicionar={podeAdicionar(blocos)}
           />
         ))}
 
