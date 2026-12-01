@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import { recalcularCaloriasDosAlimentos, somarTotais } from '../domain/nutricao.js';
 import { paraPerfilPublico } from '../domain/social.js';
-import { apagarMidiaSeOrfaTravada, travarMidia } from './midias.js';
+import { comMidiaTravada } from './midias.js';
 import { SQL_TOTAL_AMIGOS, SQL_TOTAL_POSTS } from './social.js';
 import type {
   Alimento,
@@ -173,23 +173,20 @@ export async function atualizarRegistro(
 }
 
 /**
- * Apaga o registro e, na mesma transação e sob a trava da URL, o arquivo de mídia que
- * ficou sem referência. Tomar a trava antes do DELETE fecha a janela em que outra pessoa
- * poderia confirmar com a mesma URL entre a remoção da referência e a checagem.
+ * Apaga o registro e, se a mídia ficou sem referência, o arquivo — sob a trava da URL
+ * (`comMidiaTravada`), então não há janela para outra pessoa confirmar com a mesma URL.
  */
 export async function apagarRegistro(userId: string, id: string): Promise<boolean> {
-  return transacao(async (c) => {
-    const atual = await c.query<{ midia_url: string | null }>(
-      'SELECT midia_url FROM registros_alimentares WHERE id = $1 AND user_id = $2',
-      [id, userId],
-    );
-    const url = atual.rows[0]?.midia_url ?? null;
-    if (url) await travarMidia(c, url);
+  const atual = await consultarUm<{ midia_url: string | null }>(
+    'SELECT midia_url FROM registros_alimentares WHERE id = $1 AND user_id = $2',
+    [id, userId],
+  );
+  if (!atual) return false;
+  const { valor } = await comMidiaTravada(atual.midia_url, async (c) => {
     const r = await c.query('DELETE FROM registros_alimentares WHERE id = $1 AND user_id = $2', [id, userId]);
-    if (r.rowCount === 0) return false;
-    if (url) await apagarMidiaSeOrfaTravada(c, url);
-    return true;
+    return (r.rowCount ?? 0) > 0;
   });
+  return valor;
 }
 
 /** Registros do usuário que usam essa mídia (retry idempotente do confirmar). */

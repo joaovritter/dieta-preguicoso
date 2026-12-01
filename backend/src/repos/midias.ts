@@ -1,7 +1,7 @@
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PoolClient } from 'pg';
-import { consultarUm, transacao } from '../db/index.js';
+import { consultarUm, pool } from '../db/index.js';
 import { arquivosVencidos, ehNomeDeUpload } from '../domain/midiaOrfa.js';
 import { env } from '../env.js';
 import { DIR_UPLOADS, caminhoDaMidia, urlDaMidia } from '../lib/uploads.js';
@@ -33,10 +33,8 @@ export async function midiaJaReferenciada(url: string, c?: PoolClient): Promise<
 
 /**
  * Apaga o arquivo se nenhuma linha o referencia. EXIGE que `c` já tenha a trava da URL
- * (`travarMidia`): chame na mesma transação que removeu a referência, para que não exista
- * janela entre "tirei a referência" e "conferi que ninguém mais tem". Um confirmar
- * concorrente espera a trava e, ao conferir `midiaExiste`, já vê o arquivo sumido (400).
- * ENOENT não é erro (o arquivo já não existe); qualquer outro erro sobe. Devolve true se apagou.
+ * (use `comMidiaTravada`). ENOENT não é erro (o arquivo já não existe); qualquer outro erro
+ * sobe. Devolve true se apagou.
  */
 export async function apagarMidiaSeOrfaTravada(c: PoolClient, url: string): Promise<boolean> {
   const caminho = caminhoDaMidia(url);
@@ -50,12 +48,68 @@ export async function apagarMidiaSeOrfaTravada(c: PoolClient, url: string): Prom
   return true;
 }
 
-/** Trava a URL e apaga o arquivo se ninguém o referencia, numa transação própria. */
+/**
+ * Remoção de referência + apagar arquivo, sem janela de corrida e sem arquivo perdido:
+ *
+ *  1. `pg_advisory_lock` de SESSÃO na URL, antes do BEGIN, na mesma conexão;
+ *  2. BEGIN -> `fn` remove a referência -> COMMIT;
+ *  3. ainda sob a trava: confere que ninguém mais referencia e só então dá o unlink;
+ *  4. `pg_advisory_unlock` no finally.
+ *
+ * A trava de sessão e a `pg_advisory_xact_lock` dos confirmar usam o mesmo espaço de chaves,
+ * então um confirmar da mesma URL espera até o passo 4 e, depois, vê o arquivo sumido (400).
+ * Modos de falha: se o COMMIT falha nada é apagado (a referência continua e o arquivo existe);
+ * se o unlink falha depois do COMMIT o arquivo vira órfão e a varredura de 30 dias o recolhe
+ * (ENOENT não é erro). Se o unlock falhar, a conexão é descartada em vez de voltar ao pool
+ * segurando a trava. Cada chamada toma uma única trava, então não há ordem a respeitar.
+ * `fn` deve usar só `c` (nunca o pool). Com `url` null não há trava nem arquivo: é só a transação.
+ * Devolve o valor de `fn` e se o arquivo foi apagado.
+ */
+export async function comMidiaTravada<T>(
+  url: string | null,
+  fn: (c: PoolClient) => Promise<T>,
+): Promise<{ valor: T; apagou: boolean }> {
+  const c = await pool.connect();
+  let travado = false;
+  let descartar: Error | undefined;
+  try {
+    if (url !== null) {
+      await c.query('SELECT pg_advisory_lock($1::int4, hashtext($2))', [NAMESPACE_MIDIA, url]);
+      travado = true;
+    }
+    await c.query('BEGIN');
+    let valor: T;
+    try {
+      valor = await fn(c);
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    }
+    let apagou = false;
+    if (url !== null) {
+      try {
+        apagou = await apagarMidiaSeOrfaTravada(c, url);
+      } catch (e) {
+        console.error('[midia] unlink falhou, o arquivo fica órfão para a varredura', url, e);
+      }
+    }
+    return { valor, apagou };
+  } finally {
+    if (travado) {
+      try {
+        await c.query('SELECT pg_advisory_unlock($1::int4, hashtext($2))', [NAMESPACE_MIDIA, url]);
+      } catch (e) {
+        descartar = e instanceof Error ? e : new Error(String(e));
+      }
+    }
+    c.release(descartar);
+  }
+}
+
+/** Apaga o arquivo se ninguém o referencia, sob a trava da URL. */
 export async function apagarMidiaSeOrfa(url: string): Promise<boolean> {
-  return transacao(async (c) => {
-    await travarMidia(c, url);
-    return apagarMidiaSeOrfaTravada(c, url);
-  });
+  return (await comMidiaTravada(url, async () => undefined)).apagou;
 }
 
 /**
@@ -76,8 +130,7 @@ export async function expirarMidias(antesDe: Date): Promise<number> {
   let apagados = 0;
   for (const url of candidatas?.urls ?? []) {
     try {
-      const apagou = await transacao(async (c) => {
-        await travarMidia(c, url);
+      const { apagou } = await comMidiaTravada(url, async (c) => {
         await c.query('UPDATE registros_alimentares SET midia_url = NULL WHERE midia_url = $1 AND criado_em < $2', [
           url,
           antesDe,
@@ -86,7 +139,6 @@ export async function expirarMidias(antesDe: Date): Promise<number> {
           url,
           antesDe,
         ]);
-        return apagarMidiaSeOrfaTravada(c, url);
       });
       if (apagou) apagados++;
     } catch (e) {

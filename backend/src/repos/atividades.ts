@@ -3,7 +3,7 @@ import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import type { SlugAtividade } from '../domain/catalogoAtividades.js';
 import type { MetodoCalculo, PerfilUsado } from '../domain/gasto.js';
 import type { TipoEntrada } from '../domain/tipos.js';
-import { apagarMidiaSeOrfaTravada, travarMidia } from './midias.js';
+import { comMidiaTravada } from './midias.js';
 
 export interface Atividade {
   id: string;
@@ -187,35 +187,34 @@ export async function atualizarAtividade(
 }
 
 /**
- * Apaga a atividade; se a entrada ficou sem nenhuma, apaga a entrada também e, na mesma
- * transação e sob a trava da URL, o arquivo de mídia que ficou sem referência.
+ * Apaga a atividade; se a entrada ficou sem nenhuma, apaga a entrada também e, se a mídia
+ * ficou sem referência, o arquivo — sob a trava da URL (`comMidiaTravada`).
  */
 export async function apagarAtividade(userId: string, id: string): Promise<boolean> {
-  return transacao(async (c) => {
+  const atual = await consultarUm<{ midia_url: string | null }>(
+    `SELECT e.midia_url FROM atividades a LEFT JOIN entradas_atividade e ON e.id = a.entrada_id
+     WHERE a.id = $1 AND a.user_id = $2`,
+    [id, userId],
+  );
+  if (!atual) return false;
+  const { valor } = await comMidiaTravada(atual.midia_url, async (c) => {
     const d = await c.query<{ entrada_id: string | null }>(
       'DELETE FROM atividades WHERE id = $1 AND user_id = $2 RETURNING entrada_id',
       [id, userId],
     );
     const apagada = d.rows[0];
     if (!apagada) return false;
-    if (!apagada.entrada_id) return true;
-
-    // A trava vem antes de remover a referência (DELETE da entrada).
-    const m = await c.query<{ midia_url: string | null }>(
-      'SELECT midia_url FROM entradas_atividade WHERE id = $1 AND user_id = $2',
-      [apagada.entrada_id, userId],
-    );
-    const url = m.rows[0]?.midia_url ?? null;
-    if (url) await travarMidia(c, url);
-    await c.query(
-      `DELETE FROM entradas_atividade e
-       WHERE e.id = $1 AND e.user_id = $2
-         AND NOT EXISTS (SELECT 1 FROM atividades a WHERE a.entrada_id = e.id)`,
-      [apagada.entrada_id, userId],
-    );
-    if (url) await apagarMidiaSeOrfaTravada(c, url);
+    if (apagada.entrada_id) {
+      await c.query(
+        `DELETE FROM entradas_atividade e
+         WHERE e.id = $1 AND e.user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM atividades a WHERE a.entrada_id = e.id)`,
+        [apagada.entrada_id, userId],
+      );
+    }
     return true;
   });
+  return valor;
 }
 
 export async function listarAtividadesNoIntervalo(

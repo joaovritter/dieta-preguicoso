@@ -244,15 +244,18 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
     // Fora da transação: não depende da trava, e `listarRefeicoes` usa o pool — dentro dela
     // cada confirmar seguraria uma conexão pedindo outra e o pool (max 10) travaria a API.
     const refeicoes = await listarRefeicoes(perfil.id);
-    const itens = dados.grupos.map((g) => {
-      const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
-      if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
-      return {
-        refeicao_id: refeicao.id,
-        alimentos: g.alimentos,
-        criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
-      };
-    });
+    // A validação de dono da refeição (404) fica dentro da transação, DEPOIS do retry
+    // idempotente: se a refeição foi apagada entre o 1º envio e o retry, o retry ainda devolve 200.
+    const montarItens = () =>
+      dados.grupos.map((g) => {
+        const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
+        if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
+        return {
+          refeicao_id: refeicao.id,
+          alimentos: g.alimentos,
+          criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
+        };
+      });
 
     // Tudo numa transação, sob a trava da URL: dois confirmar simultâneos com a mesma
     // mídia se serializam e o segundo enxerga o que o primeiro gravou.
@@ -269,6 +272,7 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
         }
       }
 
+      const itens = montarItens();
       const ids = await inserirRegistros(
         c,
         {
