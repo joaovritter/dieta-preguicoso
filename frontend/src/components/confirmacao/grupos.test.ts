@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adicionarAlimento, blocosDe, editarAlimento, paraConfirmacao, removerAlimento, trocarRefeicao } from './grupos';
+import { LIMITE_ALIMENTOS, adicionarAlimento, blocosDe, editarAlimento, paraConfirmacao, podeAdicionar, removerAlimento, rotuloDaRefeicao, trocarRefeicao } from './grupos';
 import type { Alimento, GrupoInterpretado, Interpretacao, Refeicao } from '../../lib/types';
 
 const cafe: Refeicao = { id: 'cafe', nome: 'café', inicio: '05:00', fim: '10:59' };
@@ -77,5 +77,35 @@ describe('paraConfirmacao', () => {
   it('ignora bloco vazio e não leva a chave', () => {
     const blocos = blocosDe(interpretacao([grupo(cafe, []), grupo(almoco, [arroz])]));
     expect(paraConfirmacao(blocos)).toEqual([{ refeicao_id: 'almoco', alimentos: [arroz] }]);
+  });
+});
+
+describe('rotuloDaRefeicao', () => {
+  const nomes = (...ns: string[]) => ns.map((nome) => ({ ...arroz, nome }));
+  it('um bloco só mantém "refeição"', () => {
+    expect(rotuloDaRefeicao(nomes('ovo'), 1)).toBe('refeição');
+  });
+  it('bloco vazio usa "refeição"', () => {
+    expect(rotuloDaRefeicao([], 2)).toBe('refeição');
+  });
+  it('lista até 3 alimentos com "e"', () => {
+    expect(rotuloDaRefeicao(nomes('ovo'), 2)).toBe('refeição de ovo');
+    expect(rotuloDaRefeicao(nomes('ovo', 'queijo mussarela'), 2)).toBe('refeição de ovo e queijo mussarela');
+    expect(rotuloDaRefeicao(nomes('ovo', 'pão', 'café'), 2)).toBe('refeição de ovo, pão e café');
+  });
+  it('com mais de 3 mostra 2 e "mais N"', () => {
+    expect(rotuloDaRefeicao(nomes('ovo', 'pão', 'café', 'suco', 'bolo'), 2)).toBe('refeição de ovo, pão e mais 3');
+  });
+});
+
+describe('limite de alimentos', () => {
+  const comN = (n: number) => blocosDe(interpretacao([grupo(cafe, Array.from({ length: n }, () => pao))]));
+  it('permite adicionar abaixo do limite', () => {
+    expect(podeAdicionar(comN(LIMITE_ALIMENTOS - 1))).toBe(true);
+  });
+  it('bloqueia ao atingir o limite somando todos os blocos', () => {
+    const blocos = blocosDe(interpretacao([grupo(cafe, Array(25).fill(pao)), grupo(almoco, Array(15).fill(arroz))]));
+    expect(podeAdicionar(blocos)).toBe(false);
+    expect(LIMITE_ALIMENTOS).toBe(40);
   });
 });

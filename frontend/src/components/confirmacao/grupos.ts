@@ -48,3 +48,19 @@ export function paraConfirmacao(blocos: BlocoEdicao[]): EntradaConfirmacao['grup
     .filter((b) => b.alimentos.length > 0)
     .map((b) => ({ refeicao_id: b.refeicao_id, alimentos: b.alimentos }));
 }
+
+/** O backend rejeita (400) mais de 40 alimentos no total por entrada. */
+export const LIMITE_ALIMENTOS = 40;
+
+export function podeAdicionar(blocos: BlocoEdicao[]): boolean {
+  return blocos.reduce((soma, b) => soma + b.alimentos.length, 0) < LIMITE_ALIMENTOS;
+}
+
+/** Nome do grupo de chips: diz o que está sendo escolhido, pelos alimentos do bloco. */
+export function rotuloDaRefeicao(alimentos: Alimento[], totalBlocos: number): string {
+  if (totalBlocos <= 1 || alimentos.length === 0) return 'refeição';
+  const nomes = alimentos.map((a) => a.nome);
+  if (nomes.length > 3) return `refeição de ${nomes[0]}, ${nomes[1]} e mais ${nomes.length - 2}`;
+  const ultimo = nomes[nomes.length - 1];
+  return `refeição de ${nomes.length === 1 ? ultimo : `${nomes.slice(0, -1).join(', ')} e ${ultimo}`}`;
+}

@@ -1,7 +1,9 @@
-import { consultar, consultarUm, transacao } from '../db/index.js';
+import type { PoolClient } from 'pg';
+import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import type { SlugAtividade } from '../domain/catalogoAtividades.js';
 import type { MetodoCalculo, PerfilUsado } from '../domain/gasto.js';
 import type { TipoEntrada } from '../domain/tipos.js';
+import { comMidiaTravada } from './midias.js';
 
 export interface Atividade {
   id: string;
@@ -85,44 +87,53 @@ function paraEntrada(l: LinhaEntrada): EntradaAtividade {
   };
 }
 
-export async function criarEntradaComAtividades(
+export function criarEntradaComAtividades(
   userId: string,
   entrada: { tipo_entrada: TipoEntrada; descricao_bruta: string; midia_url: string | null },
   atividades: NovaAtividade[],
   realizadaEm: Date,
 ): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] }> {
-  return transacao(async (c) => {
-    const e = await c.query<LinhaEntrada>(
-      `INSERT INTO entradas_atividade (user_id, tipo_entrada, descricao_bruta, midia_url)
-       VALUES ($1, $2, $3, $4)
-       RETURNING ${COLUNAS_ENTRADA}`,
-      [userId, entrada.tipo_entrada, entrada.descricao_bruta, entrada.midia_url],
-    );
-    const nova = e.rows[0];
-    if (!nova) throw new Error('INSERT em entradas_atividade não devolveu linha');
+  return transacao((c) => inserirEntradaComAtividades(c, userId, entrada, atividades, realizadaEm));
+}
 
-    // Uma só instrução com todas as linhas: 14 parâmetros por atividade.
-    const params: unknown[] = [];
-    const valores = atividades.map((a, i) => {
-      const b = i * 14;
-      params.push(
-        userId, nova.id, a.tipo, a.nome, a.duracao_min, a.esforco, a.fc_media, a.distancia_km,
-        a.kcal_aparelho, a.kcal_aparelho_ativas, a.kcal, a.metodo_calculo,
-        JSON.stringify(a.perfil_usado), realizadaEm,
-      );
-      const p = (n: number) => `$${b + n}`;
-      return `(${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}::jsonb, ${p(14)})`;
-    });
-    const r = await c.query<LinhaAtividade>(
-      `INSERT INTO atividades
-         (user_id, entrada_id, tipo, nome, duracao_min, esforco, fc_media, distancia_km,
-          kcal_aparelho, kcal_aparelho_ativas, kcal, metodo_calculo, perfil_usado, realizada_em)
-       VALUES ${valores.join(', ')}
-       RETURNING ${COLUNAS}`,
-      params,
+/** Mesmos INSERTs, na transação do chamador (que decide o COMMIT). */
+export async function inserirEntradaComAtividades(
+  c: PoolClient,
+  userId: string,
+  entrada: { tipo_entrada: TipoEntrada; descricao_bruta: string; midia_url: string | null },
+  atividades: NovaAtividade[],
+  realizadaEm: Date,
+): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] }> {
+  const e = await c.query<LinhaEntrada>(
+    `INSERT INTO entradas_atividade (user_id, tipo_entrada, descricao_bruta, midia_url)
+     VALUES ($1, $2, $3, $4)
+     RETURNING ${COLUNAS_ENTRADA}`,
+    [userId, entrada.tipo_entrada, entrada.descricao_bruta, entrada.midia_url],
+  );
+  const nova = e.rows[0];
+  if (!nova) throw new Error('INSERT em entradas_atividade não devolveu linha');
+
+  // Uma só instrução com todas as linhas: 14 parâmetros por atividade.
+  const params: unknown[] = [];
+  const valores = atividades.map((a, i) => {
+    const b = i * 14;
+    params.push(
+      userId, nova.id, a.tipo, a.nome, a.duracao_min, a.esforco, a.fc_media, a.distancia_km,
+      a.kcal_aparelho, a.kcal_aparelho_ativas, a.kcal, a.metodo_calculo,
+      JSON.stringify(a.perfil_usado), realizadaEm,
     );
-    return { entrada: paraEntrada(nova), atividades: r.rows.map(paraAtividade) };
+    const p = (n: number) => `$${b + n}`;
+    return `(${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}::jsonb, ${p(14)})`;
   });
+  const r = await c.query<LinhaAtividade>(
+    `INSERT INTO atividades
+       (user_id, entrada_id, tipo, nome, duracao_min, esforco, fc_media, distancia_km,
+        kcal_aparelho, kcal_aparelho_ativas, kcal, metodo_calculo, perfil_usado, realizada_em)
+     VALUES ${valores.join(', ')}
+     RETURNING ${COLUNAS}`,
+    params,
+  );
+  return { entrada: paraEntrada(nova), atividades: r.rows.map(paraAtividade) };
 }
 
 export async function buscarAtividade(
@@ -176,31 +187,34 @@ export async function atualizarAtividade(
 }
 
 /**
- * Apaga a atividade; se a entrada ficou sem nenhuma, apaga a entrada também e devolve o
- * `midia_url` dela — o chamador remove o arquivo depois do commit.
+ * Apaga a atividade; se a entrada ficou sem nenhuma, apaga a entrada também e, se a mídia
+ * ficou sem referência, o arquivo — sob a trava da URL (`comMidiaTravada`).
  */
-export async function apagarAtividade(
-  userId: string,
-  id: string,
-): Promise<{ apagou: boolean; midiaOrfa: string | null }> {
-  return transacao(async (c) => {
+export async function apagarAtividade(userId: string, id: string): Promise<boolean> {
+  const atual = await consultarUm<{ midia_url: string | null }>(
+    `SELECT e.midia_url FROM atividades a LEFT JOIN entradas_atividade e ON e.id = a.entrada_id
+     WHERE a.id = $1 AND a.user_id = $2`,
+    [id, userId],
+  );
+  if (!atual) return false;
+  const { valor } = await comMidiaTravada(atual.midia_url, async (c) => {
     const d = await c.query<{ entrada_id: string | null }>(
       'DELETE FROM atividades WHERE id = $1 AND user_id = $2 RETURNING entrada_id',
       [id, userId],
     );
     const apagada = d.rows[0];
-    if (!apagada) return { apagou: false, midiaOrfa: null };
-    if (!apagada.entrada_id) return { apagou: true, midiaOrfa: null };
-
-    const e = await c.query<{ midia_url: string | null }>(
-      `DELETE FROM entradas_atividade e
-       WHERE e.id = $1 AND e.user_id = $2
-         AND NOT EXISTS (SELECT 1 FROM atividades a WHERE a.entrada_id = e.id)
-       RETURNING e.midia_url`,
-      [apagada.entrada_id, userId],
-    );
-    return { apagou: true, midiaOrfa: e.rows[0]?.midia_url ?? null };
+    if (!apagada) return false;
+    if (apagada.entrada_id) {
+      await c.query(
+        `DELETE FROM entradas_atividade e
+         WHERE e.id = $1 AND e.user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM atividades a WHERE a.entrada_id = e.id)`,
+        [apagada.entrada_id, userId],
+      );
+    }
+    return true;
   });
+  return valor;
 }
 
 export async function listarAtividadesNoIntervalo(
@@ -221,29 +235,19 @@ export async function listarAtividadesNoIntervalo(
 export async function buscarEntradaPorMidia(
   userId: string,
   midiaUrl: string,
+  c: PoolClient | typeof pool = pool,
 ): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] } | null> {
-  const e = await consultarUm<LinhaEntrada>(
-    `SELECT ${COLUNAS_ENTRADA} FROM entradas_atividade
-     WHERE user_id = $1 AND midia_url = $2 ORDER BY criado_em LIMIT 1`,
-    [userId, midiaUrl],
-  );
+  const e = (
+    await c.query<LinhaEntrada>(
+      `SELECT ${COLUNAS_ENTRADA} FROM entradas_atividade
+       WHERE user_id = $1 AND midia_url = $2 ORDER BY criado_em LIMIT 1`,
+      [userId, midiaUrl],
+    )
+  ).rows[0];
   if (!e) return null;
-  const linhas = await consultar<LinhaAtividade>(
+  const linhas = await c.query<LinhaAtividade>(
     `SELECT ${COLUNAS} FROM atividades WHERE entrada_id = $1 AND user_id = $2 ORDER BY realizada_em, id`,
     [e.id, userId],
   );
-  return { entrada: paraEntrada(e), atividades: linhas.map(paraAtividade) };
-}
-
-/** Mesmo contrato de `expirarMidiasAntigas` dos registros. */
-export async function expirarMidiasAntigasAtividades(antesDe: Date): Promise<string[]> {
-  const linhas = await consultar<{ midia_url: string }>(
-    `UPDATE entradas_atividade e SET midia_url = NULL
-     FROM (SELECT id, midia_url FROM entradas_atividade
-           WHERE midia_url IS NOT NULL AND criado_em < $1 FOR UPDATE) v
-     WHERE e.id = v.id
-     RETURNING v.midia_url`,
-    [antesDe],
-  );
-  return linhas.map((l) => l.midia_url);
+  return { entrada: paraEntrada(e), atividades: linhas.rows.map(paraAtividade) };
 }

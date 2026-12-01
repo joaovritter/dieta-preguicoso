@@ -5,7 +5,9 @@ import Drawer from '@mui/material/Drawer';
 import Typography from '@mui/material/Typography';
 import BlocoRefeicao from './confirmacao/BlocoRefeicao';
 import {
+  LIMITE_ALIMENTOS,
   adicionarAlimento,
+  podeAdicionar,
   blocosDe,
   editarAlimento,
   paraConfirmacao,
@@ -153,8 +155,15 @@ export default function ConfirmacaoRegistro({ interpretacao, aoConfirmar, aoDesc
             aoTrocarRefeicao={(id) => setBlocos((atual) => trocarRefeicao(atual, bloco.chave, id))}
             aoEditar={(indice) => setEditando({ chave: bloco.chave, indice })}
             aoAdicionar={() => setEditando({ chave: bloco.chave, indice: 'novo' })}
+            podeAdicionar={podeAdicionar(blocos)}
           />
         ))}
+
+        {!podeAdicionar(blocos) && (
+          <Typography sx={{ fontSize: 11.5, color: 'text.secondary', textAlign: 'center' }}>
+            limite de {LIMITE_ALIMENTOS} alimentos
+          </Typography>
+        )}
 
         <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', pt: '14px', borderTop: '1.6px solid', borderColor: 'text.primary' }}>
           <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '6px' }}>

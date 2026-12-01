@@ -176,7 +176,7 @@ peso), atualiza `peso_kg` do perfil e, com `metas_automaticas: true`, recalcula 
 
 ### `POST /api/me/foto`
 `multipart/form-data`, campo `arquivo` (jpeg/png/webp/heic, ≤ 10 MB) → `200 Perfil` com `foto_url`
-atualizado. Trocar uma foto por outra apaga o arquivo antigo do disco.
+atualizado. Trocar uma foto por outra apaga o arquivo antigo do disco (sob o lock da URL, se nenhuma outra linha o usar).
 `400 ARQUIVO_INVALIDO` (formato não suportado ou arquivo ausente).
 
 ### `DELETE /api/me/foto` → `200 Perfil` com `foto_url: null`
@@ -258,6 +258,15 @@ usuário, reenviar o confirmar é idempotente e devolve esses registros com `200
 (retry quando a resposta se perdeu); nesse retry os registros vêm ordenados por horário, não pela ordem de `grupos`. Ao apagar um registro ou limpar mídias antigas, o
 arquivo só sai do disco se nenhuma outra linha o referenciar.
 
+Concorrência: a checagem da mídia e a gravação rodam numa só transação, sob um lock advisory por `midia_url`
+(`pg_advisory_xact_lock`). Dois confirmar simultâneos com a mesma mídia nunca gravam dois lotes: um responde `201`
+e o outro `200` com os mesmos registros (mesmo usuário) ou `400 VALIDACAO` (outro usuário). Todo caminho que apaga o
+arquivo (apagar registro/atividade, trocar ou remover a foto de perfil, limpeza diária) confere "ninguém referencia"
+sob o mesmo lock.
+
+Mídia sem referência (upload de uma interpretação descartada, nunca confirmada) é apagada do disco pela limpeza
+diária depois de 30 dias (`RETENCAO_ORFAS_DIAS`, contados pelo horário de modificação do arquivo).
+
 ### `PATCH /api/registros/:id`
 Body: `{ refeicao_id?, alimentos? }` → `200 Registro` (totais recalculados)
 `404 NAO_ENCONTRADO` se `refeicao_id` não for sua.
@@ -318,7 +327,10 @@ Reenviar a mesma mídia é idempotente para o dono: se o `midia_url` já é de u
 `200` com essa entrada e suas atividades (mesmo formato do `201`). Arquivo inexistente em disco também é `400 VALIDACAO`.
 Também é `400 VALIDACAO` quando o `midia_url` já está referenciado em `registros_alimentares`, `entradas_atividade` ou `users.foto_url`
 (arquivo de outra linha, p. ex. visto no feed): só vale o upload recém-feito desta interpretação. Ao apagar atividade ou limpar mídias
-antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar.
+antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar. A checagem e a gravação seguem a mesma regra de
+concorrência de `POST /api/registros/confirmar` (transação + lock por `midia_url`): dois confirmar simultâneos com a mesma
+mídia resultam em um `201` e um `200` (ou `400` para outro usuário), nunca em duas entradas. Mídia nunca confirmada é
+apagada após 30 dias (`RETENCAO_ORFAS_DIAS`).
 
 ### `GET /api/atividades/:id` → `200 { atividade: Atividade, entrada: EntradaAtividade | null }`
 

@@ -49,6 +49,17 @@ export class ErroApi extends Error {
   }
 }
 
+/**
+ * True quando a falha veio de um cancelamento por AbortController (não é erro a mostrar).
+ * Cancelar só descarta a resposta no cliente: a operação pode ter terminado no servidor.
+ * `requisitar` já relança o erro original do fetch quando o signal foi abortado; aqui
+ * reconhecemos o AbortError padrão e o `abort(reason)` com razão própria via `signal`.
+ */
+export function foiCancelada(erro: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted === true) return true;
+  return erro instanceof DOMException && erro.name === 'AbortError';
+}
+
 export function lerToken(): string | null {
   return localStorage.getItem(CHAVE_TOKEN);
 }
@@ -98,6 +109,7 @@ interface Opcoes {
   corpo?: unknown;
   formData?: FormData;
   semAuth?: boolean;
+  signal?: AbortSignal;
 }
 
 async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
@@ -115,8 +127,12 @@ async function requisitar<T>(caminho: string, opcoes: Opcoes = {}): Promise<T> {
 
   let resposta: Response;
   try {
-    resposta = await fetch(`${BASE}${caminho}`, { method: opcoes.method ?? 'GET', headers, body });
-  } catch {
+    resposta = await fetch(`${BASE}${caminho}`, { method: opcoes.method ?? 'GET', headers, body, signal: opcoes.signal });
+  } catch (falha) {
+    // Cancelamento é decisão do chamador, não queda de rede. Vale o signal (robusto a
+    // `abort(reason)`, cujo erro não é um AbortError). A resposta é descartada, mas o
+    // servidor pode já ter processado o pedido.
+    if (foiCancelada(falha, opcoes.signal)) throw falha;
     throw new ErroApi('REDE_INDISPONIVEL', 'não consegui falar com o servidor', 0);
   }
 
@@ -269,13 +285,14 @@ export const api = {
   atividade: (id: string) =>
     requisitar<{ atividade: Atividade; entrada: EntradaAtividade | null }>(`/atividades/${id}`),
 
-  atualizarAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
-    requisitar<Atividade>(`/atividades/${id}`, { method: 'PATCH', corpo: campos }),
+  atualizarAtividade: (id: string, campos: Partial<AtividadeEntrada>, signal?: AbortSignal) =>
+    requisitar<Atividade>(`/atividades/${id}`, { method: 'PATCH', corpo: campos, signal }),
 
   previaAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
     requisitar<{ kcal: number; metodo_calculo: MetodoCalculo }>(`/atividades/${id}/previa`, { method: 'POST', corpo: campos }),
 
-  apagarAtividade: (id: string) => requisitar<void>(`/atividades/${id}`, { method: 'DELETE' }),
+  apagarAtividade: (id: string, signal?: AbortSignal) =>
+    requisitar<void>(`/atividades/${id}`, { method: 'DELETE', signal }),
 
   pesagens: () => requisitar<{ pontos: PontoPeso[] }>('/me/peso'),
 

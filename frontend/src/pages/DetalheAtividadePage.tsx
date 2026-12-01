@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import TextField from '@mui/material/TextField';
@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { motion, useReducedMotion } from 'motion/react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
-import { api, mensagemDoErro } from '../lib/api';
+import { api, foiCancelada, mensagemDoErro } from '../lib/api';
 import { milhar } from '../lib/format';
 import { useConfirmacao } from '../components/useConfirmacao';
 import Erro from '../components/Erro';
@@ -64,6 +64,13 @@ function DetalheAtividade({ id }: { id: string }) {
   const [tocados, setTocados] = useState<CampoNumerico[]>([]);
   const [tentou, setTentou] = useState(false);
   const [nomeTocado, setNomeTocado] = useState(false);
+
+  // Um controller por instância; criado no efeito para sobreviver ao monta/limpa/monta do StrictMode.
+  const controlador = useRef<AbortController | null>(null);
+  useEffect(() => {
+    controlador.current = new AbortController();
+    return () => controlador.current?.abort();
+  }, []);
 
   useEffect(() => {
     let ativo = true;
@@ -125,7 +132,7 @@ function DetalheAtividade({ id }: { id: string }) {
     setOcupado(true);
     setErro(null);
     try {
-      const nova = await api.atualizarAtividade(atividade.id, campos);
+      const nova = await api.atualizarAtividade(atividade.id, campos, controlador.current?.signal);
       setAtividade(nova);
       setForm(formDe(nova));
       setResultado(null);
@@ -133,6 +140,7 @@ function DetalheAtividade({ id }: { id: string }) {
       setTentou(false);
       setNomeTocado(false);
     } catch (falha: unknown) {
+      if (foiCancelada(falha, controlador.current?.signal)) return;
       setErro(mensagemDoErro(falha));
     }
     setOcupado(false);
@@ -148,9 +156,10 @@ function DetalheAtividade({ id }: { id: string }) {
     if (!ok) return;
     setOcupado(true);
     try {
-      await api.apagarAtividade(atividade.id);
+      await api.apagarAtividade(atividade.id, controlador.current?.signal);
       navigate(voltarPara, { replace: true });
     } catch (falha: unknown) {
+      if (foiCancelada(falha, controlador.current?.signal)) return;
       setErro(mensagemDoErro(falha));
       setOcupado(false);
     }

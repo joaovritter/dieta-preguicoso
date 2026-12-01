@@ -1,6 +1,8 @@
-import { consultar, consultarUm, transacao } from '../db/index.js';
+import type { PoolClient } from 'pg';
+import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import { recalcularCaloriasDosAlimentos, somarTotais } from '../domain/nutricao.js';
 import { paraPerfilPublico } from '../domain/social.js';
+import { comMidiaTravada } from './midias.js';
 import { SQL_TOTAL_AMIGOS, SQL_TOTAL_POSTS } from './social.js';
 import type {
   Alimento,
@@ -76,37 +78,49 @@ export interface ItemRegistro {
  * Devolve na ordem dos itens; a leitura vem depois do COMMIT.
  */
 export async function criarRegistros(base: BaseRegistros, itens: ItemRegistro[]): Promise<Registro[]> {
-  const ids = await transacao(async (c) => {
-    const novos: string[] = [];
-    for (const item of itens) {
-      const t = somarTotais(item.alimentos);
-      const r = await c.query<{ id: string }>(
-        `INSERT INTO registros_alimentares
-           (user_id, tipo_entrada, refeicao_id, descricao_bruta, midia_url, alimentos_detectados,
-            calorias_total, carboidrato_total_g, proteina_total_g, gordura_total_g, criado_em)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
-         RETURNING id`,
-        [
-          base.userId,
-          base.tipo_entrada,
-          item.refeicao_id,
-          base.descricao_bruta,
-          base.midia_url,
-          JSON.stringify(item.alimentos),
-          t.calorias,
-          t.carboidrato_g,
-          t.proteina_g,
-          t.gordura_g,
-          item.criado_em,
-        ],
-      );
-      const id = r.rows[0]?.id;
-      if (!id) throw new Error('INSERT em registros_alimentares não devolveu linha');
-      novos.push(id);
-    }
-    return novos;
-  });
+  const ids = await transacao((c) => inserirRegistros(c, base, itens));
+  return lerPorIds(ids);
+}
+
+/** Lê registros já commitados, na ordem dos ids. */
+export function lerPorIds(ids: string[]): Promise<Registro[]> {
   return Promise.all(ids.map(porId));
+}
+
+/** INSERTs dos registros na transação do chamador (que decide o COMMIT). Devolve os ids. */
+export async function inserirRegistros(
+  c: PoolClient,
+  base: BaseRegistros,
+  itens: ItemRegistro[],
+): Promise<string[]> {
+  const novos: string[] = [];
+  for (const item of itens) {
+    const t = somarTotais(item.alimentos);
+    const r = await c.query<{ id: string }>(
+      `INSERT INTO registros_alimentares
+         (user_id, tipo_entrada, refeicao_id, descricao_bruta, midia_url, alimentos_detectados,
+          calorias_total, carboidrato_total_g, proteina_total_g, gordura_total_g, criado_em)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
+       RETURNING id`,
+      [
+        base.userId,
+        base.tipo_entrada,
+        item.refeicao_id,
+        base.descricao_bruta,
+        base.midia_url,
+        JSON.stringify(item.alimentos),
+        t.calorias,
+        t.carboidrato_g,
+        t.proteina_g,
+        t.gordura_g,
+        item.criado_em,
+      ],
+    );
+    const id = r.rows[0]?.id;
+    if (!id) throw new Error('INSERT em registros_alimentares não devolveu linha');
+    novos.push(id);
+  }
+  return novos;
 }
 
 export async function listarNoIntervalo(
@@ -158,37 +172,34 @@ export async function atualizarRegistro(
   return linha ? porId(linha.id) : null;
 }
 
+/**
+ * Apaga o registro e, se a mídia ficou sem referência, o arquivo — sob a trava da URL
+ * (`comMidiaTravada`), então não há janela para outra pessoa confirmar com a mesma URL.
+ */
 export async function apagarRegistro(userId: string, id: string): Promise<boolean> {
-  const linhas = await consultar<{ id: string }>(
-    'DELETE FROM registros_alimentares WHERE id = $1 AND user_id = $2 RETURNING id',
+  const atual = await consultarUm<{ midia_url: string | null }>(
+    'SELECT midia_url FROM registros_alimentares WHERE id = $1 AND user_id = $2',
     [id, userId],
   );
-  return linhas.length > 0;
+  if (!atual) return false;
+  const { valor } = await comMidiaTravada(atual.midia_url, async (c) => {
+    const r = await c.query('DELETE FROM registros_alimentares WHERE id = $1 AND user_id = $2', [id, userId]);
+    return (r.rowCount ?? 0) > 0;
+  });
+  return valor;
 }
 
 /** Registros do usuário que usam essa mídia (retry idempotente do confirmar). */
-export async function buscarRegistrosPorMidia(userId: string, midiaUrl: string): Promise<Registro[]> {
-  const linhas = await consultar<LinhaRegistro>(
+export async function buscarRegistrosPorMidia(
+  userId: string,
+  midiaUrl: string,
+  c: PoolClient | typeof pool = pool,
+): Promise<Registro[]> {
+  const r = await c.query<LinhaRegistro>(
     `SELECT ${COLUNAS} ${DE} WHERE r.user_id = $1 AND r.midia_url = $2 ORDER BY r.criado_em, r.id`,
     [userId, midiaUrl],
   );
-  return linhas.map(paraRegistro);
-}
-
-/**
- * Zera a mídia das linhas fora da janela de retenção e devolve as URLs que tinham,
- * num só statement: nada se perde entre ler e zerar. O chamador apaga os arquivos.
- */
-export async function expirarMidiasAntigas(antesDe: Date): Promise<string[]> {
-  const linhas = await consultar<{ midia_url: string }>(
-    `UPDATE registros_alimentares r SET midia_url = NULL
-     FROM (SELECT id, midia_url FROM registros_alimentares
-           WHERE midia_url IS NOT NULL AND criado_em < $1 FOR UPDATE) v
-     WHERE r.id = v.id
-     RETURNING v.midia_url`,
-    [antesDe],
-  );
-  return linhas.map((l) => l.midia_url);
+  return r.rows.map(paraRegistro);
 }
 
 interface LinhaPost extends LinhaRegistro {

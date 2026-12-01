@@ -13,21 +13,24 @@ import {
   TIPOS_ENTRADA,
   type Interpretacao,
   type Perfil,
+  type Registro,
   type Refeicao,
 } from '../domain/tipos.js';
 import { AppError } from '../lib/erros.js';
 import { uploadAudio, uploadImagem, urlDaMidia, caminhoDaMidia, midiaExiste } from '../lib/uploads.js';
+import { transacao } from '../db/index.js';
 import { perfilDe } from '../middleware/autenticar.js';
 import { limiteTaxa, porUsuario } from '../middleware/limiteTaxa.js';
 import {
   apagarRegistro,
   atualizarRegistro,
-  buscarRegistro,
   buscarRegistrosPorMidia,
   criarRegistros,
+  inserirRegistros,
+  lerPorIds,
   listarNoIntervalo,
 } from '../repos/registros.js';
-import { midiaJaReferenciada } from '../repos/midias.js';
+import { midiaJaReferenciada, travarMidia } from '../repos/midias.js';
 import { buscarRefeicao, listarRefeicoes } from '../repos/refeicoes.js';
 
 export const rotasRegistros: Router = Router();
@@ -238,42 +241,64 @@ rotasRegistros.post('/confirmar', async (req, res, next) => {
     const agora = new Date();
     const base = lerCriadoEm(req.body);
 
-    // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
-    // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
-    // Retry de um confirmar cuja resposta se perdeu: a mídia já é de registros dele, devolve esses.
-    if (dados.midia_url) {
-      const existentes = await buscarRegistrosPorMidia(perfil.id, dados.midia_url);
-      if (existentes.length > 0) {
-        res.status(200).json({ registros: existentes });
-        return;
-      }
-      if ((await midiaJaReferenciada(dados.midia_url)) || !(await midiaExiste(dados.midia_url))) {
-        throw new AppError('VALIDACAO', 'midia_url inválida');
-      }
-    }
-
+    // Fora da transação: não depende da trava, e `listarRefeicoes` usa o pool — dentro dela
+    // cada confirmar seguraria uma conexão pedindo outra e o pool (max 10) travaria a API.
     const refeicoes = await listarRefeicoes(perfil.id);
-    const itens = dados.grupos.map((g) => {
-      const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
-      if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
-      return {
-        refeicao_id: refeicao.id,
-        alimentos: g.alimentos,
-        criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
-      };
+    // A validação de dono da refeição (404) fica dentro da transação, DEPOIS do retry
+    // idempotente: se a refeição foi apagada entre o 1º envio e o retry, o retry ainda devolve 200.
+    const montarItens = () =>
+      dados.grupos.map((g) => {
+        const refeicao = refeicoes.find((x) => x.id === g.refeicao_id);
+        if (!refeicao) throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
+        return {
+          refeicao_id: refeicao.id,
+          alimentos: g.alimentos,
+          criado_em: horarioDaRefeicao(refeicao, base, agora, perfil.timezone, refeicoes),
+        };
+      });
+
+    // Tudo numa transação, sob a trava da URL: dois confirmar simultâneos com a mesma
+    // mídia se serializam e o segundo enxerga o que o primeiro gravou.
+    const r = await transacao<{ status: 200; registros: Registro[] } | { status: 201; ids: string[] }>(async (c) => {
+      // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
+      // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
+      // Retry de um confirmar cuja resposta se perdeu: a mídia já é de registros dele, devolve esses.
+      if (dados.midia_url) {
+        await travarMidia(c, dados.midia_url);
+        const existentes = await buscarRegistrosPorMidia(perfil.id, dados.midia_url, c);
+        if (existentes.length > 0) return { status: 200, registros: existentes };
+        if ((await midiaJaReferenciada(dados.midia_url, c)) || !(await midiaExiste(dados.midia_url))) {
+          throw new AppError('VALIDACAO', 'midia_url inválida');
+        }
+      }
+
+      const itens = montarItens();
+      let ids: string[];
+      try {
+        ids = await inserirRegistros(
+          c,
+          {
+            userId: perfil.id,
+            tipo_entrada: dados.tipo_entrada,
+            descricao_bruta: dados.descricao_bruta,
+            midia_url: dados.midia_url ?? null,
+          },
+          itens,
+        );
+      } catch (e) {
+        // Refeição apagada entre `listarRefeicoes` e o INSERT: mesmo 404 da validação de dono.
+        const pgErro = e as { code?: string; constraint?: string };
+        if (pgErro.code === '23503' && pgErro.constraint === 'registros_refeicao_fk') {
+          throw new AppError('NAO_ENCONTRADO', 'refeição não encontrada');
+        }
+        throw e;
+      }
+      return { status: 201, ids };
     });
 
-    const registros = await criarRegistros(
-      {
-        userId: perfil.id,
-        tipo_entrada: dados.tipo_entrada,
-        descricao_bruta: dados.descricao_bruta,
-        midia_url: dados.midia_url ?? null,
-      },
-      itens,
-    );
-
-    res.status(201).json({ registros });
+    // A leitura com o nome da refeição vem depois do COMMIT.
+    const registros = r.status === 201 ? await lerPorIds(r.ids) : r.registros;
+    res.status(r.status).json({ registros });
   } catch (e) {
     next(e);
   }
@@ -310,15 +335,8 @@ rotasRegistros.delete('/:id', async (req, res, next) => {
     const perfil = perfilDe(req);
     const id = z.uuid('id inválido').parse(req.params.id);
 
-    // Lê antes de apagar para saber qual mídia limpar do disco depois.
-    const registro = await buscarRegistro(perfil.id, id);
-    const apagou = await apagarRegistro(perfil.id, id);
-    if (!apagou) throw new AppError('NAO_ENCONTRADO', 'registro não encontrado');
-
-    if (registro?.midia_url && !(await midiaJaReferenciada(registro.midia_url))) {
-      const caminho = caminhoDaMidia(registro.midia_url);
-      if (caminho) await unlink(caminho).catch(() => undefined);
-    }
+    // O arquivo de mídia órfão é apagado dentro de `apagarRegistro`, sob a trava da URL.
+    if (!(await apagarRegistro(perfil.id, id))) throw new AppError('NAO_ENCONTRADO', 'registro não encontrado');
     res.status(204).end();
   } catch (e) {
     next(e);
