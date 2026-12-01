@@ -44,6 +44,7 @@ export function CapturaProvider({ children }: { children: ReactNode }) {
   const [dataAlvo, setDataAlvoEstado] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   // Ref espelha o estado: `aoGravar` roda depois de um await e precisa do dia mais recente.
   const dataAlvoRef = useRef<string | null>(null);
@@ -68,7 +69,7 @@ export function CapturaProvider({ children }: { children: ReactNode }) {
     [definirDataAlvo],
   );
 
-  const entrada = useEntradaIA(aoGravar, aoFalhar);
+  const entrada = useEntradaIA(aoGravar, aoFalhar, setAviso);
   const instante = () => criadoEmParaDia(dataAlvoRef.current, new Date());
 
   const valor: Captura = {
@@ -155,6 +156,23 @@ export function CapturaProvider({ children }: { children: ReactNode }) {
       >
         <Alert severity="error" variant="filled" onClose={() => setErro(null)}>
           {erro}
+        </Alert>
+      </Snackbar>
+
+      {/* Modo preguiçoso: a confirmação foi pulada, então diz o que foi gravado. */}
+      <Snackbar
+        open={aviso !== null}
+        autoHideDuration={4000}
+        onClose={() => setAviso(null)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        <Alert
+          severity="success"
+          variant="filled"
+          onClose={() => setAviso(null)}
+          sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', fontWeight: 600 }}
+        >
+          {aviso}
         </Alert>
       </Snackbar>
     </CapturaContexto.Provider>

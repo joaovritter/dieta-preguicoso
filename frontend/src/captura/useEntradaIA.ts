@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { api } from '../lib/api';
 import type { EntradaConfirmacao, Interpretacao } from '../lib/types';
 import { useFluxoIA } from './useFluxoIA';
+import { avisoDeGravados } from './aviso';
 
 const foiGravadoComida = (resultado: Interpretacao) => (resultado.registros?.length ?? 0) > 0;
 
@@ -20,12 +21,24 @@ interface Entrada {
 
 /**
  * Fluxo das três entradas. Quando o perfil está em modo preguiçoso a API já devolve
- * `registros` gravados — nesse caso pulamos a confirmação e só avisamos quem chamou.
+ * `registros` gravados — nesse caso pulamos a confirmação e avisamos o que foi gravado.
  */
-export function useEntradaIA(aoGravar: () => Promise<void>, aoFalhar: (erro: unknown) => void): Entrada {
+export function useEntradaIA(
+  aoGravar: () => Promise<void>,
+  aoFalhar: (erro: unknown) => void,
+  aoAvisar: (mensagem: string) => void,
+): Entrada {
+  const gravouDireto = useCallback(
+    async (resultado: Interpretacao) => {
+      aoAvisar(avisoDeGravados(resultado.registros ?? []));
+      await aoGravar();
+    },
+    [aoAvisar, aoGravar],
+  );
+
   const { pendente, textoCarregando, executar, abrir, fechar } = useFluxoIA<Interpretacao, { daSalva: boolean }>({
     foiGravado: foiGravadoComida,
-    aoGravar,
+    aoGravar: gravouDireto,
     aoFalhar,
   });
 

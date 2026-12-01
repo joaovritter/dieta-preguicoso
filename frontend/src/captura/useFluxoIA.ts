@@ -10,7 +10,8 @@ interface Pendente<I, C> {
 interface Opcoes<I> {
   /** O resultado da IA já veio gravado (modo preguiçoso): pula a confirmação. */
   foiGravado: (resultado: I) => boolean;
-  aoGravar: () => Promise<void>;
+  /** Recebe o resultado já gravado, para quem quiser avisar o que foi gravado. */
+  aoGravar: (resultado: I) => Promise<void>;
   aoFalhar: (erro: unknown) => void;
 }
 
@@ -27,7 +28,7 @@ export function useFluxoIA<I, C = undefined>({ foiGravado, aoGravar, aoFalhar }:
       setTextoCarregando(texto);
       try {
         const resultado = await chamada();
-        if (foiGravado(resultado)) await aoGravar();
+        if (foiGravado(resultado)) await aoGravar(resultado);
         else setPendente({ interpretacao: resultado, criadoEm });
       } catch (falha: unknown) {
         aoFalhar(falha);
