@@ -272,6 +272,9 @@ export const api = {
   atualizarAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
     requisitar<Atividade>(`/atividades/${id}`, { method: 'PATCH', corpo: campos }),
 
+  previaAtividade: (id: string, campos: Partial<AtividadeEntrada>) =>
+    requisitar<{ kcal: number; metodo_calculo: MetodoCalculo }>(`/atividades/${id}/previa`, { method: 'POST', corpo: campos }),
+
   apagarAtividade: (id: string) => requisitar<void>(`/atividades/${id}`, { method: 'DELETE' }),
 
   pesagens: () => requisitar<{ pontos: PontoPeso[] }>('/me/peso'),

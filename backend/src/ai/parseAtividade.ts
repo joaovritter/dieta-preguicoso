@@ -26,12 +26,15 @@ function numeroOuNull(v: unknown): number | null {
   return null;
 }
 
-/** Lê o número e o descarta (null) se ficar fora da faixa — as mesmas das CHECKs da tabela. */
-function naFaixa(v: unknown, min: number, max: number, inteiro: boolean, exclusivoMin = false): number | null {
+/**
+ * Lê o número e o descarta (null) se ficar fora da faixa das CHECKs da tabela. Exceção: o mínimo 0,01 da
+ * distância não é da CHECK (> 0), vem do arredondamento da coluna NUMERIC(6,2): 0,001 viraria 0,00.
+ */
+function naFaixa(v: unknown, min: number, max: number, inteiro: boolean): number | null {
   const bruto = numeroOuNull(v);
   if (bruto === null) return null;
   const n = inteiro ? Math.round(bruto) : bruto;
-  if (exclusivoMin ? n <= min : n < min) return null;
+  if (n < min) return null;
   return n > max ? null : n;
 }
 
@@ -46,7 +49,7 @@ function lerAtividade(item: unknown): AtividadeLida | null {
     duracao_min: naFaixa(o.duracao_min, 1, 1440, true),
     esforco: naFaixa(o.esforco, 0, 10, true),
     fc_media: naFaixa(o.fc_media, 40, 230, true),
-    distancia_km: naFaixa(o.distancia_km, 0, 9999.99, false, true),
+    distancia_km: naFaixa(o.distancia_km, 0.01, 9999.99, false),
     kcal_aparelho: naFaixa(o.kcal_aparelho, 0, 999999.9, false),
     kcal_aparelho_ativas: typeof o.kcal_aparelho_ativas === 'boolean' ? o.kcal_aparelho_ativas : null,
   };
@@ -83,7 +86,7 @@ export const atividadeEntradaSchema = z.object({
   duracao_min: z.number().int().min(1).max(1440),
   esforco: z.number().int().min(0).max(10).nullish().transform((v) => v ?? null),
   fc_media: z.number().int().min(40).max(230).nullish().transform((v) => v ?? null),
-  distancia_km: z.number().gt(0).max(9999.99).nullish().transform((v) => v ?? null),
+  distancia_km: z.number().min(0.01).max(9999.99).nullish().transform((v) => v ?? null),
   kcal_aparelho: z.number().min(0).max(999999.9).nullish().transform((v) => v ?? null),
   kcal_aparelho_ativas: z.boolean().nullish().transform((v) => v ?? null),
 });

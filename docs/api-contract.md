@@ -269,7 +269,7 @@ em `perfil_usado`. `realizada_em` (ISO 8601, opcional, omitido = agora) funciona
 altura, idade ou sexo → `400 PERFIL_INCOMPLETO` (antes de chamar a IA).
 
 Atividade de entrada (confirmar e prévia):
-`{ tipo, nome, duracao_min (1..1440), esforco? (0..10), fc_media? (40..230), distancia_km?, kcal_aparelho?, kcal_aparelho_ativas? }`
+`{ tipo, nome, duracao_min (1..1440), esforco? (0..10), fc_media? (40..230), distancia_km? (0,01..9999,99), kcal_aparelho?, kcal_aparelho_ativas? }`
 
 ### `POST /api/atividades/texto`
 Body: `{ texto: string, realizada_em?: string }` → `200 InterpretacaoAtividade`
@@ -299,6 +299,11 @@ antigas, o arquivo só sai do disco se nenhuma outra linha o referenciar.
 ### `PATCH /api/atividades/:id`
 Body: qualquer subconjunto (≥ 1 campo) de `{ tipo, nome, duracao_min, esforco, fc_media, distancia_km, kcal_aparelho, kcal_aparelho_ativas }`
 → `200 Atividade`, kcal recalculada com o `perfil_usado` guardado.
+
+### `POST /api/atividades/:id/previa`
+Body: o mesmo do `PATCH` (subconjunto, ≥ 1 campo) → `200 { kcal: number, metodo_calculo: MetodoCalculo }`.
+Mescla os campos com a atividade e calcula com o `perfil_usado` guardado, como o `PATCH`, mas sem gravar nada.
+`404 NAO_ENCONTRADO` para atividade inexistente ou de outro usuário.
 
 ### `DELETE /api/atividades/:id` → `204`
 Apagando a última atividade de uma entrada, a entrada (e a mídia dela) também vai. `404 NAO_ENCONTRADO`
