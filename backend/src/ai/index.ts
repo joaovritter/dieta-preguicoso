@@ -9,4 +9,10 @@ import type { ProvedorIA } from './tipos.js';
  */
 export const ia: ProvedorIA = env.provedorIA === 'gemini' ? provedorGemini : provedorOpenAI;
 
-export type { ProvedorIA, ResultadoAudio, ResultadoVisao } from './tipos.js';
+export type {
+  ProvedorIA,
+  ResultadoAudio,
+  ResultadoAudioAtividade,
+  ResultadoVisao,
+  ResultadoVisaoAtividade,
+} from './tipos.js';

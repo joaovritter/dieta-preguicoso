@@ -5,9 +5,17 @@ import { AppError } from '../lib/erros.js';
 import type { Alimento } from '../domain/tipos.js';
 import { logFalha, logSucesso, type Contexto, type Entrada } from './log.js';
 import { extrairJson, parsearAlimentos } from './parse.js';
+import { parsearAtividades, parsearAtividadesVisao, type AtividadeLida } from './parseAtividade.js';
 import { INSTRUCAO, PEDE_DESCRICAO } from './prompt.js';
+import { INSTRUCAO_ATIVIDADE, PEDE_DESCRICAO_ATIVIDADE } from './promptAtividade.js';
 import { classificarExcecao, falha } from './retentativa.js';
-import type { ProvedorIA, ResultadoAudio, ResultadoVisao } from './tipos.js';
+import type {
+  ProvedorIA,
+  ResultadoAudio,
+  ResultadoAudioAtividade,
+  ResultadoVisao,
+  ResultadoVisaoAtividade,
+} from './tipos.js';
 
 // Criado só quando é usado: com IA_PROVEDOR=gemini não existe chave da OpenAI para dar.
 let clienteCache: OpenAI | null = null;
@@ -42,72 +50,79 @@ function conteudoOuFalha(texto: string | null | undefined): string {
   return texto;
 }
 
-/** Interpreta uma descrição em texto livre do que foi comido. */
-async function interpretarTexto(texto: string): Promise<Alimento[]> {
-  const ctx = contexto('texto', env.modeloTexto, Date.now());
+type Usuario = string | OpenAI.Chat.Completions.ChatCompletionContentPart[];
+
+/** Uma ida ao chat em modo JSON: comida e atividade compartilham log e mapeamento de erro. */
+async function pedirJson<T>(
+  ctx: Contexto,
+  modelo: string,
+  sistema: string,
+  usuario: Usuario,
+  converter: (bruto: string) => T,
+  contar: (valor: T) => number,
+): Promise<T> {
   let bruto = '';
   try {
     const r = await cliente().chat.completions.create({
-      model: env.modeloTexto,
+      model: modelo,
       response_format: { type: 'json_object' },
       temperature: 0.2,
       messages: [
-        { role: 'system', content: INSTRUCAO },
-        { role: 'user', content: `<entrada_usuario>${texto}</entrada_usuario>` },
+        { role: 'system', content: sistema },
+        { role: 'user', content: usuario },
       ],
     });
     bruto = conteudoOuFalha(r.choices[0]?.message.content);
-    const alimentos = parsearAlimentos(bruto);
-    logSucesso(ctx, alimentos.length);
-    return alimentos;
+    const valor = converter(bruto);
+    logSucesso(ctx, contar(valor));
+    return valor;
   } catch (e) {
     return erroIA(ctx, e, bruto);
   }
 }
 
-/** Interpreta a foto de um prato ou de um alimento avulso. */
-async function interpretarImagem(base64: string, mimetype: string): Promise<ResultadoVisao> {
-  const ctx = contexto('foto', env.modeloVisao, Date.now());
-  let bruto = '';
+const envolver = (texto: string): string => `<entrada_usuario>${texto}</entrada_usuario>`;
+
+function imagemEm(instrucao: string, base64: string, mimetype: string): Usuario {
+  return [
+    { type: 'text', text: instrucao },
+    { type: 'image_url', image_url: { url: `data:${mimetype};base64,${base64}`, detail: 'low' } },
+  ];
+}
+
+/** Interpreta uma descrição em texto livre do que foi comido. */
+function interpretarTexto(texto: string): Promise<Alimento[]> {
+  const ctx = contexto('texto', env.modeloTexto, Date.now());
+  return pedirJson(ctx, env.modeloTexto, INSTRUCAO, envolver(texto), parsearAlimentos, (a) => a.length);
+}
+
+function visaoDeComida(bruto: string): ResultadoVisao {
+  const alimentos = parsearAlimentos(bruto);
+
+  let descricao = '';
   try {
-    const r = await cliente().chat.completions.create({
-      model: env.modeloVisao,
-      response_format: { type: 'json_object' },
-      temperature: 0.2,
-      messages: [
-        {
-          role: 'system',
-          content: INSTRUCAO + PEDE_DESCRICAO,
-        },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: 'Identifique os alimentos desta refeição e estime as porções.' },
-            { type: 'image_url', image_url: { url: `data:${mimetype};base64,${base64}`, detail: 'low' } },
-          ],
-        },
-      ],
-    });
-
-    bruto = conteudoOuFalha(r.choices[0]?.message.content);
-    const alimentos = parsearAlimentos(bruto);
-
-    let descricao = '';
-    try {
-      const obj = extrairJson(bruto) as { descricao?: unknown };
-      if (typeof obj.descricao === 'string') descricao = obj.descricao.trim();
-    } catch {
-      // Descrição é enfeite; se não vier, monta a partir dos nomes dos alimentos.
-    }
-    if (descricao === '') {
-      descricao = alimentos.map((a) => a.nome).join(', ') || 'foto sem alimento identificado';
-    }
-
-    logSucesso(ctx, alimentos.length);
-    return { alimentos, descricao };
-  } catch (e) {
-    return erroIA(ctx, e, bruto);
+    const obj = extrairJson(bruto) as { descricao?: unknown };
+    if (typeof obj.descricao === 'string') descricao = obj.descricao.trim();
+  } catch {
+    // Descrição é enfeite; se não vier, monta a partir dos nomes dos alimentos.
   }
+  if (descricao === '') {
+    descricao = alimentos.map((a) => a.nome).join(', ') || 'foto sem alimento identificado';
+  }
+  return { alimentos, descricao };
+}
+
+/** Interpreta a foto de um prato ou de um alimento avulso. */
+function interpretarImagem(base64: string, mimetype: string): Promise<ResultadoVisao> {
+  const ctx = contexto('foto', env.modeloVisao, Date.now());
+  return pedirJson(
+    ctx,
+    env.modeloVisao,
+    INSTRUCAO + PEDE_DESCRICAO,
+    imagemEm('Identifique os alimentos desta refeição e estime as porções.', base64, mimetype),
+    visaoDeComida,
+    (v) => v.alimentos.length,
+  );
 }
 
 /** Transcreve um áudio já gravado em disco. */
@@ -135,33 +150,43 @@ async function interpretarAudio(caminho: string, _mimetype: string): Promise<Res
     logSucesso(ctx, 0);
     return { transcricao, alimentos: [] };
   }
-
-  const r = await cliente()
-    .chat.completions.create({
-      model: env.modeloTexto,
-      response_format: { type: 'json_object' },
-      temperature: 0.2,
-      messages: [
-        { role: 'system', content: INSTRUCAO },
-        { role: 'user', content: `<entrada_usuario>${transcricao}</entrada_usuario>` },
-      ],
-    })
-    .catch((e: unknown) => erroIA(ctx, e));
-
-  const bruto = r.choices[0]?.message.content ?? '';
-  let alimentos: Alimento[];
-  try {
-    alimentos = parsearAlimentos(conteudoOuFalha(bruto));
-  } catch (e) {
-    return erroIA(ctx, e, bruto);
-  }
-
-  logSucesso(ctx, alimentos.length);
+  const alimentos = await pedirJson(ctx, env.modeloTexto, INSTRUCAO, envolver(transcricao), parsearAlimentos, (a) => a.length);
   return { transcricao, alimentos };
+}
+
+function interpretarAtividadeTexto(texto: string): Promise<AtividadeLida[]> {
+  const ctx = contexto('texto', env.modeloTexto, Date.now());
+  return pedirJson(ctx, env.modeloTexto, INSTRUCAO_ATIVIDADE, envolver(texto), parsearAtividades, (a) => a.length);
+}
+
+function interpretarAtividadeImagem(base64: string, mimetype: string): Promise<ResultadoVisaoAtividade> {
+  const ctx = contexto('foto', env.modeloVisao, Date.now());
+  return pedirJson(
+    ctx,
+    env.modeloVisao,
+    INSTRUCAO_ATIVIDADE + PEDE_DESCRICAO_ATIVIDADE,
+    imagemEm('Identifique as atividades físicas desta imagem e leia os números mostrados.', base64, mimetype),
+    parsearAtividadesVisao,
+    (v) => v.atividades.length,
+  );
+}
+
+async function interpretarAtividadeAudio(caminho: string, _mimetype: string): Promise<ResultadoAudioAtividade> {
+  const ctx = contexto('audio', `${env.modeloAudio}+${env.modeloTexto}`, Date.now());
+  const transcricao = await transcreverAudio(caminho, ctx);
+  if (transcricao === '') {
+    logSucesso(ctx, 0);
+    return { transcricao, atividades: [] };
+  }
+  const atividades = await pedirJson(ctx, env.modeloTexto, INSTRUCAO_ATIVIDADE, envolver(transcricao), parsearAtividades, (a) => a.length);
+  return { transcricao, atividades };
 }
 
 export const provedorOpenAI: ProvedorIA = {
   interpretarTexto,
   interpretarImagem,
   interpretarAudio,
+  interpretarAtividadeTexto,
+  interpretarAtividadeImagem,
+  interpretarAtividadeAudio,
 };
