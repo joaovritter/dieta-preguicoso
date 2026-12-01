@@ -117,6 +117,27 @@ servidor recalcula todas as metas pelo TMB (ver "Cálculo automático de metas")
 `4×meta_carboidrato_g + 4×meta_proteina_g + 9×meta_gordura_g` (mesclando o que veio no body com
 o que já estava salvo para os macros que não vierem).
 
+Se `peso_kg` vier com um número diferente do atual, o servidor também grava um ponto no
+histórico de peso (ver "Peso"); reenviar o mesmo peso ou `peso_kg: null` não grava ponto.
+
+### Peso
+
+```ts
+interface PontoPeso { peso_kg: number; registrado_em: string /* ISO */ }
+```
+
+Histórico de pesagens do usuário. O ponto e o `peso_kg` do perfil são gravados juntos, num
+único statement. O peso de um dia é o último ponto até o fim daquele dia (fuso do perfil); se o
+dia é anterior ao primeiro ponto, vale o primeiro; sem pontos, o `peso_kg` do perfil.
+
+#### `GET /api/me/peso` → `200 { pontos: PontoPeso[] }`
+Em ordem cronológica (mais antigo primeiro).
+
+#### `POST /api/me/peso`
+Body: `{ peso_kg: number }` (20–400) → `201 Perfil`. Grava um ponto sempre (mesmo com o mesmo
+peso), atualiza `peso_kg` do perfil e, com `metas_automaticas: true`, recalcula as metas.
+`400 VALIDACAO` fora da faixa.
+
 ### `POST /api/me/foto`
 `multipart/form-data`, campo `arquivo` (jpeg/png/webp/heic, ≤ 10 MB) → `200 Perfil` com `foto_url`
 atualizado. Trocar uma foto por outra apaga o arquivo antigo do disco.

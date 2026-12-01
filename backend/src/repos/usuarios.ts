@@ -4,7 +4,7 @@ import { AppError } from '../lib/erros.js';
 import type { Perfil } from '../domain/tipos.js';
 import { semearRefeicoes } from './refeicoes.js';
 
-interface LinhaUsuario {
+export interface LinhaUsuario {
   id: string;
   email: string;
   password_hash: string;
@@ -30,7 +30,7 @@ interface LinhaUsuario {
   desativada_em: Date | null;
 }
 
-const COLUNAS = `id, email, password_hash, nome, tag, sexo, idade, peso_kg, altura_cm, objetivo,
+export const COLUNAS = `id, email, password_hash, nome, tag, sexo, idade, peso_kg, altura_cm, objetivo,
   meta_calorias, meta_carboidrato_g, meta_proteina_g, meta_gordura_g, meta_agua_ml,
   presets_agua_ml, metas_automaticas, modo_preguicoso, timezone, foto_url, esconder_comentarios_perfil,
   created_at, desativada_em`;

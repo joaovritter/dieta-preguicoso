@@ -5,10 +5,11 @@ import { perfilDe } from '../middleware/autenticar.js';
 import { limiteTaxa, porUsuario } from '../middleware/limiteTaxa.js';
 import { calcularMetas, recalcularMetaCaloriasManual } from '../domain/nutricao.js';
 import { timezoneValida } from '../domain/tempo.js';
-import { OBJETIVOS, SEXOS } from '../domain/tipos.js';
+import { OBJETIVOS, SEXOS, type Perfil } from '../domain/tipos.js';
 import { conferirSenha, hashSenha } from '../lib/auth.js';
 import { AppError } from '../lib/erros.js';
 import { uploadImagem, urlDaMidia, caminhoDaMidia } from '../lib/uploads.js';
+import { listarPesagens, registrarPesagem } from '../repos/peso.js';
 import { donoDoRegistro, listarComentariosDoUsuario } from '../repos/interacoes.js';
 import { apagarSalvo, listarSalvos, salvarRegistro } from '../repos/refeicoesSalvas.js';
 import {
@@ -50,31 +51,75 @@ rotasMe.get('/', (req, res) => {
   res.json(perfilDe(req));
 });
 
+/** Recalcula as metas conforme `metas_automaticas`, gravando o resultado em `campos`. */
+function aplicarMetas(atual: Perfil, campos: CamposAtualizaveis): void {
+  // Metas automáticas ligadas: os dados corporais mandam, o que veio de meta_* é ignorado.
+  const automaticas = campos.metas_automaticas ?? atual.metas_automaticas;
+  if (automaticas) {
+    const metas = calcularMetas({
+      sexo: campos.sexo !== undefined ? campos.sexo : atual.sexo,
+      idade: campos.idade !== undefined ? campos.idade : atual.idade,
+      peso_kg: campos.peso_kg !== undefined ? campos.peso_kg : atual.peso_kg,
+      altura_cm: campos.altura_cm !== undefined ? campos.altura_cm : atual.altura_cm,
+      objetivo: campos.objetivo ?? atual.objetivo,
+    });
+    // Sem dados corporais suficientes, mantém as metas atuais em vez de zerar o perfil.
+    if (metas) Object.assign(campos, metas);
+  } else {
+    // Metas automáticas desligadas: meta_calorias nunca é um campo independente, é sempre
+    // derivado dos macros (mesclados com o que já está salvo) — ignora o que veio no body.
+    campos.meta_calorias = recalcularMetaCaloriasManual(atual, campos);
+  }
+}
+
 rotasMe.put('/', async (req, res, next) => {
   try {
     const atual = perfilDe(req);
     const campos: CamposAtualizaveis = perfilSchema.parse(req.body);
 
-    // Metas automáticas ligadas: os dados corporais mandam, o que veio de meta_* é ignorado.
-    const automaticas = campos.metas_automaticas ?? atual.metas_automaticas;
-    if (automaticas) {
-      const metas = calcularMetas({
-        sexo: campos.sexo !== undefined ? campos.sexo : atual.sexo,
-        idade: campos.idade !== undefined ? campos.idade : atual.idade,
-        peso_kg: campos.peso_kg !== undefined ? campos.peso_kg : atual.peso_kg,
-        altura_cm: campos.altura_cm !== undefined ? campos.altura_cm : atual.altura_cm,
-        objetivo: campos.objetivo ?? atual.objetivo,
-      });
-      // Sem dados corporais suficientes, mantém as metas atuais em vez de zerar o perfil.
-      if (metas) Object.assign(campos, metas);
-    } else {
-      // Metas automáticas desligadas: meta_calorias nunca é um campo independente, é sempre
-      // derivado dos macros (mesclados com o que já está salvo) — ignora o que veio no body.
-      campos.meta_calorias = recalcularMetaCaloriasManual(atual, campos);
+    aplicarMetas(atual, campos);
+
+    // Peso alterado grava um ponto no histórico (junto com users.peso_kg, num statement só).
+    if (typeof campos.peso_kg === 'number' && campos.peso_kg !== atual.peso_kg) {
+      await registrarPesagem(atual.id, campos.peso_kg);
+      delete campos.peso_kg;
     }
 
     const linha = await atualizarUsuario(atual.id, campos);
     res.json(paraPerfil(linha));
+  } catch (e) {
+    next(e);
+  }
+});
+
+rotasMe.get('/peso', async (req, res, next) => {
+  try {
+    const pontos = await listarPesagens(perfilDe(req).id);
+    res.json({
+      pontos: pontos.map((p) => ({
+        peso_kg: p.peso_kg,
+        registrado_em: p.registrado_em.toISOString(),
+      })),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+const pesoSchema = z.object({ peso_kg: z.number().min(20).max(400) });
+
+rotasMe.post('/peso', async (req, res, next) => {
+  try {
+    const atual = perfilDe(req);
+    const { peso_kg } = pesoSchema.parse(req.body);
+    let linha = await registrarPesagem(atual.id, peso_kg);
+    // Metas automáticas dependem do peso: recalcula só as metas, o peso já está gravado.
+    if (atual.metas_automaticas) {
+      const metas: CamposAtualizaveis = {};
+      aplicarMetas({ ...atual, peso_kg }, metas);
+      linha = await atualizarUsuario(atual.id, metas);
+    }
+    res.status(201).json(paraPerfil(linha));
   } catch (e) {
     next(e);
   }
