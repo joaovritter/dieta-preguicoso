@@ -134,8 +134,15 @@ SELECT id, peso_kg, created_at FROM users WHERE peso_kg IS NOT NULL;
   perfil); se o dia é anterior ao primeiro ponto, usa o primeiro ponto; sem pontos, o atual.
 - Migration separada (`009_historico_peso.sql`) antes da de atividades (`010_atividades.sql`):
   é do perfil e pode servir a outras coisas depois.
-- Fora de escopo agora: tela/gráfico de evolução de peso, registrar peso por IA, editar ou
-  apagar pontos antigos. A tabela já deixa isso fácil depois.
+- **Tela `perfil → peso`** (`/perfil/peso`, subtela do perfil como dados/metas, sem tab bar):
+  campo numérico "registrar peso de hoje" (sem IA — decisão do usuário: campo simples, a IA só
+  traria risco de erro; sem escolher data) e, abaixo, gráfico de linha do peso ao longo do
+  tempo com **recharts** (dependência nova; versão fixa e checada antes de instalar; cores do
+  tema, claro/escuro). O campo de peso em dados pessoais continua e também grava no histórico.
+- API: `GET /api/me/peso` → `200 { pontos: Array<{ peso_kg: number; registrado_em: string }> }`
+  (ordem cronológica) · `POST /api/me/peso` `{ peso_kg }` → `201` ponto criado, e atualiza
+  `users.peso_kg` na mesma transação (metas automáticas recalculam como hoje no `PUT /api/me`).
+- Fora de escopo agora: registrar peso por IA, editar/apagar pesagens antigas, meta de peso.
 
 ### Kcal de uma atividade (líquido, acima do repouso)
 Ordem de preferência, a primeira que se aplicar:
@@ -266,7 +273,7 @@ interface InterpretacaoAtividade {
   → `200 Atividade` (recalcula com `perfil_usado`).
 - `DELETE /api/atividades/:id` → `204`.
 - `GET /api/saldo/dia?data=YYYY-MM-DD` →
-  `200 { data, perfil_completo: boolean, tmb: number|null, base_kcal: number|null, comeu: number, atividades: Atividade[], gasto_atividades: number, gasto_total: number|null, saldo: number|null }`.
+  `200 { data, perfil_completo: boolean, peso_kg_usado: number|null, tmb: number|null, base_kcal: number|null, comeu: number, atividades: Atividade[], gasto_atividades: number, gasto_total: number|null, saldo: number|null }`.
 - Perfil incompleto em `POST /api/atividades/*` → `400 PERFIL_INCOMPLETO` (código novo).
 - Toda entrada validada com Zod; `404 NAO_ENCONTRADO` para atividade de outro usuário.
 
@@ -282,6 +289,10 @@ interface InterpretacaoAtividade {
     lida como progresso contra o gasto ("1.200 / 2.770"), com a frase "déficit de X se parar
     por aqui" (ou "X kcal a mais" quando passar).
     Estilo das barras do `SaldoDia` da tela inicial; cores só do tema.
+  - Na legenda da barra "gastou", ao lado de "base 2.050", um **chip discreto com o peso usado
+    naquele dia** (ex.: `⚖ 82,4 kg ›`). Toque leva a `/perfil/peso`. É o atalho para acompanhar
+    o peso e mostra de onde vem a base, sem ocupar espaço. A resposta de `GET /api/saldo/dia`
+    ganha `peso_kg_usado: number | null`.
   - Lista de atividades (hairline): nome, "60 min · esforço 7" / "30 min · FC 152", kcal.
     Toque abre o detalhe.
   - Botão "registrar atividade" → texto livre (placeholder: *"treinei 1h de musculação pesado
