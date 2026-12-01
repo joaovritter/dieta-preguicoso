@@ -1,4 +1,5 @@
-import { consultar, consultarUm, transacao } from '../db/index.js';
+import type { PoolClient } from 'pg';
+import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import type { SlugAtividade } from '../domain/catalogoAtividades.js';
 import type { MetodoCalculo, PerfilUsado } from '../domain/gasto.js';
 import type { TipoEntrada } from '../domain/tipos.js';
@@ -85,13 +86,24 @@ function paraEntrada(l: LinhaEntrada): EntradaAtividade {
   };
 }
 
-export async function criarEntradaComAtividades(
+export function criarEntradaComAtividades(
   userId: string,
   entrada: { tipo_entrada: TipoEntrada; descricao_bruta: string; midia_url: string | null },
   atividades: NovaAtividade[],
   realizadaEm: Date,
 ): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] }> {
-  return transacao(async (c) => {
+  return transacao((c) => inserirEntradaComAtividades(c, userId, entrada, atividades, realizadaEm));
+}
+
+/** Mesmos INSERTs, na transação do chamador (que decide o COMMIT). */
+export async function inserirEntradaComAtividades(
+  c: PoolClient,
+  userId: string,
+  entrada: { tipo_entrada: TipoEntrada; descricao_bruta: string; midia_url: string | null },
+  atividades: NovaAtividade[],
+  realizadaEm: Date,
+): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] }> {
+  {
     const e = await c.query<LinhaEntrada>(
       `INSERT INTO entradas_atividade (user_id, tipo_entrada, descricao_bruta, midia_url)
        VALUES ($1, $2, $3, $4)
@@ -122,7 +134,7 @@ export async function criarEntradaComAtividades(
       params,
     );
     return { entrada: paraEntrada(nova), atividades: r.rows.map(paraAtividade) };
-  });
+  }
 }
 
 export async function buscarAtividade(
@@ -221,18 +233,21 @@ export async function listarAtividadesNoIntervalo(
 export async function buscarEntradaPorMidia(
   userId: string,
   midiaUrl: string,
+  c: PoolClient | typeof pool = pool,
 ): Promise<{ entrada: EntradaAtividade; atividades: Atividade[] } | null> {
-  const e = await consultarUm<LinhaEntrada>(
-    `SELECT ${COLUNAS_ENTRADA} FROM entradas_atividade
-     WHERE user_id = $1 AND midia_url = $2 ORDER BY criado_em LIMIT 1`,
-    [userId, midiaUrl],
-  );
+  const e = (
+    await c.query<LinhaEntrada>(
+      `SELECT ${COLUNAS_ENTRADA} FROM entradas_atividade
+       WHERE user_id = $1 AND midia_url = $2 ORDER BY criado_em LIMIT 1`,
+      [userId, midiaUrl],
+    )
+  ).rows[0];
   if (!e) return null;
-  const linhas = await consultar<LinhaAtividade>(
+  const linhas = await c.query<LinhaAtividade>(
     `SELECT ${COLUNAS} FROM atividades WHERE entrada_id = $1 AND user_id = $2 ORDER BY realizada_em, id`,
     [e.id, userId],
   );
-  return { entrada: paraEntrada(e), atividades: linhas.map(paraAtividade) };
+  return { entrada: paraEntrada(e), atividades: linhas.rows.map(paraAtividade) };
 }
 
 /** Mesmo contrato de `expirarMidiasAntigas` dos registros. */

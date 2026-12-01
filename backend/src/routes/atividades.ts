@@ -10,6 +10,7 @@ import { criadoEmValido } from '../domain/retroativo.js';
 import { TIPOS_ENTRADA, type Perfil, type TipoEntrada } from '../domain/tipos.js';
 import { AppError } from '../lib/erros.js';
 import { uploadAudio, uploadImagem, urlDaMidia, caminhoDaMidia, midiaExiste } from '../lib/uploads.js';
+import { transacao } from '../db/index.js';
 import { perfilDe } from '../middleware/autenticar.js';
 import { limiteTaxa, porUsuario } from '../middleware/limiteTaxa.js';
 import {
@@ -18,9 +19,10 @@ import {
   buscarAtividade,
   buscarEntradaPorMidia,
   criarEntradaComAtividades,
+  inserirEntradaComAtividades,
   type NovaAtividade,
 } from '../repos/atividades.js';
-import { midiaJaReferenciada } from '../repos/midias.js';
+import { apagarMidiaSeOrfa, midiaJaReferenciada, travarMidia } from '../repos/midias.js';
 
 export const rotasAtividades: Router = Router();
 
@@ -234,31 +236,35 @@ rotasAtividades.post('/confirmar', async (req, res, next) => {
     const realizadaEm = lerRealizadaEm(dados);
     const corpo = corpoDe(perfil);
 
-    // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
-    // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
-    // Retry de um confirmar cuja resposta se perdeu: a mídia já é de uma entrada dele, devolve essa.
-    if (dados.midia_url) {
-      const existente = await buscarEntradaPorMidia(perfil.id, dados.midia_url);
-      if (existente) {
-        res.status(200).json(existente);
-        return;
+    // Tudo numa transação, sob a trava da URL: dois confirmar simultâneos com a mesma
+    // mídia se serializam e o segundo enxerga o que o primeiro gravou.
+    const r = await transacao(async (c) => {
+      // O upload desta mesma interpretação ainda não está em nenhuma linha; uma URL já
+      // referenciada seria de outra pessoa (feed) e o DELETE apagaria o arquivo dela.
+      // Retry de um confirmar cuja resposta se perdeu: a mídia já é de uma entrada dele, devolve essa.
+      if (dados.midia_url) {
+        await travarMidia(c, dados.midia_url);
+        const existente = await buscarEntradaPorMidia(perfil.id, dados.midia_url, c);
+        if (existente) return { status: 200, corpo: existente };
+        if ((await midiaJaReferenciada(dados.midia_url, c)) || !(await midiaExiste(dados.midia_url))) {
+          throw new AppError('VALIDACAO', 'midia_url inválida');
+        }
       }
-      if ((await midiaJaReferenciada(dados.midia_url)) || !(await midiaExiste(dados.midia_url))) {
-        throw new AppError('VALIDACAO', 'midia_url inválida');
-      }
-    }
 
-    const gravado = await criarEntradaComAtividades(
-      perfil.id,
-      {
-        tipo_entrada: dados.tipo_entrada,
-        descricao_bruta: dados.descricao_bruta,
-        midia_url: dados.midia_url ?? null,
-      },
-      dados.atividades.map((a) => paraNova(a, corpo)),
-      realizadaEm,
-    );
-    res.status(201).json(gravado);
+      const gravado = await inserirEntradaComAtividades(
+        c,
+        perfil.id,
+        {
+          tipo_entrada: dados.tipo_entrada,
+          descricao_bruta: dados.descricao_bruta,
+          midia_url: dados.midia_url ?? null,
+        },
+        dados.atividades.map((a) => paraNova(a, corpo)),
+        realizadaEm,
+      );
+      return { status: 201, corpo: gravado };
+    });
+    res.status(r.status).json(r.corpo);
   } catch (e) {
     next(e);
   }
@@ -322,10 +328,7 @@ rotasAtividades.delete('/:id', async (req, res, next) => {
     const { apagou, midiaOrfa } = await apagarAtividade(perfilDe(req).id, id);
     if (!apagou) throw new AppError('NAO_ENCONTRADO', 'atividade não encontrada');
 
-    if (midiaOrfa && !(await midiaJaReferenciada(midiaOrfa))) {
-      const caminho = caminhoDaMidia(midiaOrfa);
-      if (caminho) await unlink(caminho).catch(() => undefined);
-    }
+    if (midiaOrfa) await apagarMidiaSeOrfa(midiaOrfa).catch(() => undefined);
     res.status(204).end();
   } catch (e) {
     next(e);

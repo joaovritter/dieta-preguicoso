@@ -1,10 +1,8 @@
-import { unlink } from 'node:fs/promises';
 import { criarApp } from './app.js';
 import { env } from './env.js';
 import { pool } from './db/index.js';
-import { caminhoDaMidia } from './lib/uploads.js';
 import { expirarMidiasAntigasAtividades } from './repos/atividades.js';
-import { midiaJaReferenciada } from './repos/midias.js';
+import { apagarMidiaSeOrfa, limparMidiasOrfas } from './repos/midias.js';
 import { expirarMidiasAntigas } from './repos/registros.js';
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
@@ -21,16 +19,17 @@ async function limparMidias(): Promise<void> {
     let apagados = 0;
     for (const url of urls) {
       try {
-        const caminho = caminhoDaMidia(url);
-        // Se sobrou outra referência, o arquivo ainda é de alguém.
-        if (!caminho || (await midiaJaReferenciada(url))) continue;
-        await unlink(caminho);
-        apagados++;
+        // Se sobrou outra referência, o arquivo ainda é de alguém (conferido sob a trava da URL).
+        if (await apagarMidiaSeOrfa(url)) apagados++;
       } catch (e) {
         console.error('[limpeza]', url, e);
       }
     }
     if (urls.length > 0) console.log(`[limpeza] ${apagados} mídia(s) removida(s)`);
+
+    // Uploads de interpretações descartadas nunca foram referenciados: varre a pasta.
+    const orfas = await limparMidiasOrfas();
+    if (orfas > 0) console.log(`[limpeza] ${orfas} mídia(s) órfã(s) removida(s)`);
   } catch (e) {
     console.error('[limpeza]', e);
   }

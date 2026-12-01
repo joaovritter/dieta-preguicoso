@@ -1,4 +1,5 @@
-import { consultar, consultarUm, transacao } from '../db/index.js';
+import type { PoolClient } from 'pg';
+import { consultar, consultarUm, pool, transacao } from '../db/index.js';
 import { recalcularCaloriasDosAlimentos, somarTotais } from '../domain/nutricao.js';
 import { paraPerfilPublico } from '../domain/social.js';
 import { SQL_TOTAL_AMIGOS, SQL_TOTAL_POSTS } from './social.js';
@@ -76,7 +77,22 @@ export interface ItemRegistro {
  * Devolve na ordem dos itens; a leitura vem depois do COMMIT.
  */
 export async function criarRegistros(base: BaseRegistros, itens: ItemRegistro[]): Promise<Registro[]> {
-  const ids = await transacao(async (c) => {
+  const ids = await transacao((c) => inserirRegistros(c, base, itens));
+  return lerPorIds(ids);
+}
+
+/** Lê registros já commitados, na ordem dos ids. */
+export function lerPorIds(ids: string[]): Promise<Registro[]> {
+  return Promise.all(ids.map(porId));
+}
+
+/** INSERTs dos registros na transação do chamador (que decide o COMMIT). Devolve os ids. */
+export async function inserirRegistros(
+  c: PoolClient,
+  base: BaseRegistros,
+  itens: ItemRegistro[],
+): Promise<string[]> {
+  {
     const novos: string[] = [];
     for (const item of itens) {
       const t = somarTotais(item.alimentos);
@@ -105,8 +121,7 @@ export async function criarRegistros(base: BaseRegistros, itens: ItemRegistro[])
       novos.push(id);
     }
     return novos;
-  });
-  return Promise.all(ids.map(porId));
+  }
 }
 
 export async function listarNoIntervalo(
@@ -167,12 +182,16 @@ export async function apagarRegistro(userId: string, id: string): Promise<boolea
 }
 
 /** Registros do usuário que usam essa mídia (retry idempotente do confirmar). */
-export async function buscarRegistrosPorMidia(userId: string, midiaUrl: string): Promise<Registro[]> {
-  const linhas = await consultar<LinhaRegistro>(
+export async function buscarRegistrosPorMidia(
+  userId: string,
+  midiaUrl: string,
+  c: PoolClient | typeof pool = pool,
+): Promise<Registro[]> {
+  const r = await c.query<LinhaRegistro>(
     `SELECT ${COLUNAS} ${DE} WHERE r.user_id = $1 AND r.midia_url = $2 ORDER BY r.criado_em, r.id`,
     [userId, midiaUrl],
   );
-  return linhas.map(paraRegistro);
+  return r.rows.map(paraRegistro);
 }
 
 /**

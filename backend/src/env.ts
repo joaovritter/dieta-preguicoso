@@ -48,6 +48,8 @@ export const env = {
   dirUploads: opcional('DIR_UPLOADS', './uploads'),
   /** Dias de retenção de fotos/áudios. 0 = apaga logo após processar. */
   retencaoMidiaDias: numero('RETENCAO_MIDIA_DIAS', 30),
+  /** Dias até apagar uploads que nenhuma linha referencia (interpretação descartada). */
+  retencaoOrfasDias: numero('RETENCAO_ORFAS_DIAS', 30),
   origensPermitidas: opcional('ORIGENS_PERMITIDAS', '*')
     .split(',')
     .map((s) => s.trim())
