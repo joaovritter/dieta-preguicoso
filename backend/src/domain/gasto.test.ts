@@ -91,7 +91,7 @@ describe('gasto', () => {
     expect(calcularKcal(ativ({ esforco: 8 }), H)).toEqual({ kcal: 458.5, metodo_calculo: 'met' });
   });
   it('intensidade pelo esforço', () => {
-    expect([0, 3, 4, 6, 7, 10, null].map(intensidade)).toEqual([
+    expect([0, 4, 5, 6, 7, 10, null].map(intensidade)).toEqual([
       'leve',
       'leve',
       'moderado',
@@ -100,6 +100,37 @@ describe('gasto', () => {
       'vigoroso',
       'moderado',
     ]);
+  });
+  it('caso real: homem 90 kg, 22 anos, musculação 45 min esforço 7', () => {
+    const corpo = { peso_kg: 90, idade: 22, sexo: 'M', altura_cm: 180, tmb: 1920 } as const;
+    // (5,0 × 3,5 × 90/200 − 1920/1440) × 45 = 294,4
+    expect(calcularKcal(ativ({ tipo: 'musculacao', duracao_min: 45, esforco: 7 }), corpo)).toEqual({
+      kcal: 294.4,
+      metodo_calculo: 'met',
+    });
+    // FCmáx 192,6 → limiar 109,8; FC 100 abaixo: MET moderado 3,8 → (3,8 × 1,575 − 1,3333) × 30 = 139,6
+    expect(calcularKcal(ativ({ tipo: 'caminhada', fc_media: 100 }), corpo)).toEqual({
+      kcal: 139.6,
+      metodo_calculo: 'met',
+    });
+  });
+  it('FC no limiar (57% da FCmáx de Tanaka) usa Keytel; logo abaixo cai em MET', () => {
+    // idade 30: FCmáx 187 → limiar 106,59
+    expect(calcularKcal(ativ({ fc_media: 107 }), H).metodo_calculo).toBe('frequencia_cardiaca');
+    expect(calcularKcal(ativ({ fc_media: 106 }), H).metodo_calculo).toBe('met');
+  });
+  it('FC muito alta é limitada ao líquido do MET vigoroso', () => {
+    // corrida vigoroso 11,8: (11,8 × 1,4 − 1780/1440) × 30 = 458,5
+    expect(calcularKcal(ativ({ fc_media: 200 }), H)).toEqual({
+      kcal: 458.5,
+      metodo_calculo: 'frequencia_cardiaca',
+    });
+  });
+  it('catálogo traz esteira, hyrox e escada simulada', () => {
+    expect(CATALOGO.esteira).toMatchObject({ categoria: 'cardio_continuo', met: { leve: 3.0, moderado: 3.8, vigoroso: 5.8 } });
+    expect(CATALOGO.hyrox).toMatchObject({ categoria: 'intermitente', met: { leve: 6.5, moderado: 8.5, vigoroso: 10.5 } });
+    expect(CATALOGO.escada_simulada).toMatchObject({ categoria: 'cardio_continuo', met: { leve: 6.8, moderado: 9.3, vigoroso: 9.3 } });
+    expect(slugOuGenerico('hyrox')).toBe('hyrox');
   });
   it('nunca negativo', () => {
     expect(calcularKcal(ativ({ kcal_aparelho: 20, kcal_aparelho_ativas: false }), H).kcal).toBe(0);

@@ -11,6 +11,7 @@ Responda SEMPRE e SOMENTE com JSON válido no formato:
 Regras:
 - Um item por atividade distinta.
 - "tipo" é um destes valores, exatamente: ${SLUGS_ATIVIDADE.join(', ')}. Se nenhum servir, use "exercicio_generico".
+  Distinções: "esteira" é caminhada em esteira; corrida em esteira é "corrida". "escada_simulada" é stairmaster/escada de academia; escada de prédio ou degraus é "escada". Hyrox é "hyrox".
 - "nome" é um nome curto em português.
 - "duracao_min" é a duração em minutos inteiros; senão null.
 - "esforco" é de 0 a 10, só se a pessoa disser como foi o esforço (leve, moderado, pesado, "foi puxado"); senão null.
