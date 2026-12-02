@@ -301,6 +301,22 @@ em `perfil_usado`. `realizada_em` (ISO 8601, opcional, omitido = agora) funciona
 `criado_em` dos registros: no futuro → `400 VALIDACAO`, sem chamar a IA. Perfil sem peso,
 altura, idade ou sexo → `400 PERFIL_INCOMPLETO` (antes de chamar a IA).
 
+Slugs: `musculacao, corrida, caminhada, esteira, bike, bike_ergometrica, natacao, crossfit, hyrox,
+futebol, volei, basquete, tenis, beach_tennis, danca, yoga, pilates, luta, remo, eliptico, escada,
+escada_simulada, trilha, skate, surfe, hidroginastica, alongamento, exercicio_generico`. Slug
+desconhecido vira `exercicio_generico`.
+
+Método de cálculo (`metodo_calculo`), nesta ordem:
+1. `aparelho`: `kcal_aparelho` informada (ativas entram direto; total ou sem rótulo desconta `TMB/1440 × min`).
+2. `frequencia_cardiaca`: só `cardio_continuo` com `fc_media` **>= 0,57 × FCmáx** (FCmáx de Tanaka =
+   `208 − 0,7 × idade`). Keytel 2005, kcal líquida limitada ao líquido do MET **vigoroso** da mesma
+   atividade e duração (teto nosso).
+3. `met`: `(MET × 3,5 × peso/200 − TMB/1440) × min`. FC abaixo do limiar cai aqui, e o
+   `metodo_calculo` gravado é `met`.
+
+Faixas de esforço (0..10) que escolhem o MET: `0–4` leve, `5–6` moderado, `7–10` vigoroso;
+`null` = moderado.
+
 Atividade de entrada (confirmar e prévia):
 `{ tipo, nome, duracao_min (1..1440), esforco? (0..10), fc_media? (40..230), distancia_km? (0,01..9999,99), kcal_aparelho?, kcal_aparelho_ativas? }`
 

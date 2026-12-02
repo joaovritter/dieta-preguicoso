@@ -23,6 +23,8 @@ export interface DadosAtividade {
 
 const FATOR_BASE_DIA = 1.2;
 const KJ_POR_KCAL = 4.184;
+/** Keytel só vale a partir daqui (início da faixa em que foi derivada: ~57% da FCmáx). */
+const FRACAO_FCMAX_KEYTEL = 0.57;
 
 /** Perfil + peso do dia; `null` quando falta algum dado para calcular a TMB. */
 export function perfilUsadoDe(
@@ -36,7 +38,7 @@ export function perfilUsadoDe(
 
 export function intensidade(esforco: number | null): 'leve' | 'moderado' | 'vigoroso' {
   if (esforco === null) return 'moderado';
-  if (esforco <= 3) return 'leve';
+  if (esforco <= 4) return 'leve';
   if (esforco <= 6) return 'moderado';
   return 'vigoroso';
 }
@@ -50,7 +52,15 @@ function keytelKcalPorMin(fc: number, c: PerfilUsado): number {
   return kj / KJ_POR_KCAL;
 }
 
-/** Gasto líquido (acima do repouso) da atividade: aparelho, depois FC (só cardio contínuo), depois MET. */
+/** FCmáx estimada, Tanaka et al. 2001: 208 − 0,7 × idade. */
+function fcMaxTanaka(idade: number): number {
+  return 208 - 0.7 * idade;
+}
+
+/**
+ * Gasto líquido (acima do repouso) da atividade: aparelho, depois FC (só cardio contínuo e FC
+ * a partir de 57% da FCmáx; limitado ao líquido do MET vigoroso), depois MET.
+ */
 export function calcularKcal(
   a: DadosAtividade,
   corpo: PerfilUsado,
@@ -70,14 +80,19 @@ export function calcularKcal(
   }
 
   const cat = CATALOGO[a.tipo];
-  if (a.fc_media !== null && cat.categoria === 'cardio_continuo') {
+  const liquidoMet = (met: number) => ((met * 3.5 * corpo.peso_kg) / 200 - repousoPorMin) * a.duracao_min;
+
+  if (
+    a.fc_media !== null &&
+    cat.categoria === 'cardio_continuo' &&
+    a.fc_media >= FRACAO_FCMAX_KEYTEL * fcMaxTanaka(corpo.idade)
+  ) {
     const liquido = (keytelKcalPorMin(a.fc_media, corpo) - repousoPorMin) * a.duracao_min;
-    return pronto(liquido, 'frequencia_cardiaca');
+    // Teto (decisão nossa): a FC não pode render mais que o MET vigoroso da mesma atividade.
+    return pronto(Math.min(liquido, liquidoMet(cat.met.vigoroso)), 'frequencia_cardiaca');
   }
 
-  const met = cat.met[intensidade(a.esforco)];
-  const liquido = ((met * 3.5 * corpo.peso_kg) / 200 - repousoPorMin) * a.duracao_min;
-  return pronto(liquido, 'met');
+  return pronto(liquidoMet(cat.met[intensidade(a.esforco)]), 'met');
 }
 
 /** Base do dia = TMB × 1,2 (sem contar as atividades registradas). */
